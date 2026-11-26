@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+seen_local.json
+scraper_log.txt
+scraper_log.txt.1
+provera_rezultat.txt
