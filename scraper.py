@@ -162,6 +162,55 @@ def send_telegram(token, chat_id, message, retries=3):
                 time.sleep(3 * attempt)
     return False
 
+IMAGE_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    # Bez image/avif i image/webp: City Expert tada vraća JPEG, a Telegram avif ne prima.
+    'Accept': 'image/jpeg,image/png,image/*;q=0.5',
+}
+
+
+def send_telegram_photo(token, chat_id, image_url, caption):
+    """Skine sliku i pošalje je kao fajl (radi i kad Telegram ne može sam da povuče URL).
+    Vraća False ako bilo šta ne uspe — pozivalac tada šalje običnu tekst poruku."""
+    try:
+        img = requests.get(image_url, headers=IMAGE_HEADERS, timeout=15, verify=SSL_VERIFY,
+                           proxies={'http': '', 'https': ''})
+        img.raise_for_status()
+        ctype = img.headers.get('content-type', 'image/jpeg').split(';')[0]
+        if not ctype.startswith('image/') or ctype in ('image/avif', 'image/svg+xml'):
+            logger.warning(f"⚠️  Slika nije u formatu za Telegram ({ctype}): {image_url}")
+            return False
+        r = requests.post(
+            f"https://api.telegram.org/bot{token}/sendPhoto",
+            data={'chat_id': chat_id, 'caption': caption[:1024], 'parse_mode': 'HTML'},
+            files={'photo': ('slika.' + ctype.split('/')[-1], img.content, ctype)},
+            timeout=30, verify=SSL_VERIFY, proxies={'http': '', 'https': ''},
+        )
+        r.raise_for_status()
+        logger.info("✅ Telegram poruka sa slikom poslata")
+        return True
+    except Exception as e:
+        # Bez {e}: greška od requests sadrži URL, a u URL-u je token.
+        logger.warning(f"⚠️  Slanje slike nije uspelo ({type(e).__name__}), šaljem bez slike")
+        return False
+
+
+def send_listing(token, chat_id, listing):
+    """Oglas kao poruka sa slikom; ako nema slike ili slanje padne — tekst."""
+    msg = format_message(listing)
+    if listing.get('image') and send_telegram_photo(token, chat_id, listing['image'], msg):
+        return True
+    return send_telegram(token, chat_id, msg)
+
+
+def halo_image(item):
+    """Prva slika oglasa sa Halo liste, u većoj ('l') verziji umesto sličice ('m')."""
+    img = item.select_one('img[src*="/slike/oglasi/"]')
+    if not img:
+        return None
+    return img.get('src', '').replace('/m/', '/l/') or None
+
+
 def format_message(listing):
     emoji_source = {
         'Halo Oglasi': '🟡',
@@ -415,7 +464,7 @@ def scrape_halooglasi(config):
                 location_str = 'Novi Beograd / Zemun'
                 loc_el = item.select_one('.subtitle-places, [class*="subtitle"]')
                 if loc_el:
-                    location_str = loc_el.get_text(strip=True)
+                    location_str = loc_el.get_text(', ', strip=True)
 
                 results.append({
                     'id': listing_id,
@@ -426,6 +475,7 @@ def scrape_halooglasi(config):
                     'price_per_m2': ppm2,
                     'url': full_url,
                     'source': 'Halo Oglasi',
+                    'image': halo_image(item),
                 })
             except Exception as e:
                 logger.debug(f"[Halo Oglasi] oglas greška: {e}")
@@ -522,7 +572,7 @@ def scrape_halooglasi_zemljiste(config):
                 location_str = 'Surcin / Ledine'
                 loc_el = item.select_one('.subtitle-places, [class*="subtitle"]')
                 if loc_el:
-                    location_str = loc_el.get_text(strip=True)
+                    location_str = loc_el.get_text(', ', strip=True)
 
                 # Filter: ukupna cena i cena po aru
                 if price and price > max_total:
@@ -539,6 +589,7 @@ def scrape_halooglasi_zemljiste(config):
                     'price_per_m2': price_per_ar,  # ovde cuvamo cenu/ar
                     'url': full_url,
                     'source': 'Halo Zemljište',
+                    'image': halo_image(item),
                     'rooms': f"{area_ar} ari" if area_ar else '',
                 })
             except Exception as e:
@@ -671,6 +722,7 @@ def scrape_4zida(config):
                         'price_per_m2': ppm2,
                         'url': full_url,
                         'source': '4zida.rs',
+                        'image': ((ad.get('image') or {}).get('search') or {}).get('380x0_fill_0_jpeg'),
                         'rooms': rooms,
                     })
                 except Exception as e:
@@ -757,6 +809,10 @@ def scrape_cityexpert(config):
                         'price_per_m2': ppm2,
                         'url': full_url,
                         'source': 'City Expert',
+                        'image': (
+                            f"https://img.cityexpert.rs/properties/1280x/{int(prop_id) // 1000 * 1000}/{prop_id}/slike/{ad['coverPhoto']}"
+                            if ad.get('coverPhoto') and prop_id.isdigit() else None
+                        ),
                         'rooms': structure,
                     })
                 except Exception as e:
@@ -897,6 +953,8 @@ def scrape_nekretnine(config):
                         'price_per_m2': ppm2,
                         'url': full_url,
                         'source': 'Nekretnine.rs',
+                        'image': ((props.get('photo') or {}).get('urls') or {}).get('large')
+                                 or ((props.get('photo') or {}).get('urls') or {}).get('medium'),
                         'rooms': props.get('rooms', ''),
                     })
                 except Exception as e:
@@ -1054,6 +1112,9 @@ def get_telegram_updates(token, offset=None, timeout=30):
         return []
 
 
+SVI_MAX_CARDS = 25
+
+
 def handle_svi_command(config, chat_id, telegram_token, override_total=None, prefetched=None):
     """/svi → svi trenutni matches po config filterima (bez seen.json ograničenja).
     /svi<N> → isto, ali max ukupna cena = N*1000 €, bez ppm2 ograničenja (brzi pregled).
@@ -1085,6 +1146,17 @@ def handle_svi_command(config, chat_id, telegram_token, override_total=None, pre
 
     header = f"📋 Nađeno {len(matches)} oglasa{cena_txt}"
     send_telegram(telegram_token, chat_id, header)
+    time.sleep(1)
+
+    # Prvih SVI_MAX_CARDS kao pune kartice sa slikom; ostatak (ako ih ima) kompaktno,
+    # da /svi300 ne pošalje stotine poruka.
+    for l in matches[:SVI_MAX_CARDS]:
+        send_listing(telegram_token, chat_id, l)
+        time.sleep(1.2)
+    matches = matches[SVI_MAX_CARDS:]
+    if not matches:
+        return
+    send_telegram(telegram_token, chat_id, f"➕ Još {len(matches)} oglasa (bez slika):")
     time.sleep(1)
 
     # Kompaktna lista (ne pun format_message po oglasu — previše poruka za spam).
@@ -1291,12 +1363,11 @@ def main(scrapers=None, seen_file=None):
                 f"{ppm2:.0f}{unit} | {listing['url']}"
             )
             if telegram_token and telegram_chat_id:
-                msg = format_message(listing)
                 extra = [str(x) for x in config.get('telegram_extra_chat_ids', [])]
                 all_chat_ids = list(dict.fromkeys([str(telegram_chat_id)] + extra))  # deduplikacija
                 any_sent = False
                 for cid in all_chat_ids:
-                    ok = send_telegram(telegram_token, cid, msg)
+                    ok = send_listing(telegram_token, cid, listing)
                     if ok:
                         sent_total += 1
                         any_sent = True
