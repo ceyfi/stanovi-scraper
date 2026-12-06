@@ -77,7 +77,11 @@ HEADERS = {
 # --cloud: satni run u Claude Code cloud sesiji. Tamo sav saobraćaj MORA ići
 # kroz proxy okruženja (sa njegovim CA sertifikatom), pa ga ne zaobilazimo.
 CLOUD = '--cloud' in sys.argv
-SSL_VERIFY = os.environ.get('CI') == 'true' or CLOUD
+SSL_VERIFY = os.environ.get('CI') == 'true'
+if CLOUD:
+    # Cloud presreće HTTPS svojim sertifikatom; requests ga mora znati i kad
+    # sesija ignoriše env (trust_env=False), pa putanju dajemo eksplicitno.
+    SSL_VERIFY = os.environ.get('REQUESTS_CA_BUNDLE') or True
 
 # Zaobiđi lokalni proxy (antivirus/korporativni) koji blokira HTTPS tunel
 # Ovo ne utiče na GitHub Actions gde nema proxy-ja
@@ -1299,10 +1303,41 @@ def run_telegram_listener(config):
 # i menja ga GitHub Actions, pa bi deljenje pravilo git konflikte.
 SEEN_LOCAL_FILE = BASE_DIR / 'seen_local.json'
 SEEN_CLOUD_FILE = BASE_DIR / 'seen_cloud.json'
+WEB_LISTINGS_FILE = BASE_DIR / 'web' / 'listings.json'
+
+
+def export_listings(all_listings, path, targets, max_ppm2, max_total):
+    """Snimi trenutne oglase za web stranicu (web/index.html).
+    first_seen se čuva iz prethodnog fajla, da bi se znalo šta je novo."""
+    prev = {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            prev = {l['id']: l.get('first_seen') for l in json.load(f).get('listings', [])}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    now = int(time.time())
+    fields = ('id', 'title', 'location', 'price', 'area', 'price_per_m2', 'rooms', 'url', 'source', 'image')
+    out, ids = [], set()
+    for l in all_listings:
+        lid = l.get('id')
+        if not lid or lid in ids:
+            continue
+        ids.add(lid)
+        item = {k: l.get(k) for k in fields}
+        item['first_seen'] = prev.get(lid) or now
+        item['match'] = bool(filter_match(l, targets, max_ppm2, max_total))
+        out.append(item)
+    out.sort(key=lambda x: x['first_seen'], reverse=True)
+    path.parent.mkdir(exist_ok=True)
+    data = {'updated': now, 'max_price_per_m2': max_ppm2, 'max_total_price': max_total,
+            'locations': targets, 'listings': out}
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+    logger.info(f"🌐 web/listings.json: {len(out)} oglasa ({sum(x['match'] for x in out)} po kriterijumima)")
 LOCAL_LOG_FILE = BASE_DIR / 'scraper_log.txt'
 
 
-def main(scrapers=None, seen_file=None):
+def main(scrapers=None, seen_file=None, export_file=None):
     scrapers = scrapers or SCRAPERS_ACTIONS
     seen_file = seen_file or SEEN_FILE
     logger.info("=" * 50)
@@ -1393,6 +1428,9 @@ def main(scrapers=None, seen_file=None):
             # (Napomena: posle labavljenja filtera pokreni --clear-seen)
             seen[lid] = time.time()
 
+    if export_file:
+        export_listings(all_listings, export_file, targets, max_ppm2, max_total)
+
     logger.info(f"\n📊 Rezultati:")
     logger.info(f"   Novi oglasi: {new_total}")
     logger.info(f"   Notifikacije poslate: {sent_total}")
@@ -1466,7 +1504,7 @@ if __name__ == '__main__':
         # sesija posle svakog runa commituje na granu.
         try:
             main(scrapers=[s for s in SCRAPERS_ALL if not s[0].startswith('Halo')],
-                 seen_file=SEEN_CLOUD_FILE)
+                 seen_file=SEEN_CLOUD_FILE, export_file=WEB_LISTINGS_FILE)
         except Exception:
             logger.exception("❌ Cloud run pao")
             sys.exit(1)

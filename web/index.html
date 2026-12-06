@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stanovi Beograd</title>
+<style>
+  :root {
+    --bg: #f4f4f1; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
+    --line: #e3e2dc; --accent: #1f6f5c; --accent-soft: #e2f0ec; --new: #c2410c;
+    --chip: #ebeae4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141513; --card: #1e1f1c; --text: #ecebe6; --muted: #9c9b94;
+      --line: #2e2f2b; --accent: #5cc0a4; --accent-soft: #1c332d; --new: #fb923c;
+      --chip: #2a2b27;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .controls {
+    position: sticky; top: 0; z-index: 2; background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .controls-inner {
+    max-width: 1200px; margin: 0 auto; padding: 10px 16px;
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  .chip {
+    border: 1px solid transparent; background: var(--chip); color: var(--text);
+    padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  select, input[type=search] {
+    font: inherit; font-size: 13px; color: var(--text); background: var(--card);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+  }
+  input[type=search] { flex: 1 1 160px; min-width: 0; }
+  .count { color: var(--muted); font-size: 13px; margin-left: auto; }
+  main {
+    max-width: 1200px; margin: 0 auto; padding: 16px;
+    display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    overflow: hidden; display: flex; flex-direction: column; text-decoration: none; color: inherit;
+  }
+  .card:hover { border-color: var(--accent); }
+  .ph { position: relative; flex: none; aspect-ratio: 4 / 3; overflow: hidden; background: var(--chip); }
+  .ph img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ph .noimg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+  .badges { position: absolute; z-index: 2; top: 8px; left: 8px; display: flex; gap: 6px; }
+  .badge { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; }
+  .badge.new { background: var(--new); }
+  .badge.match { background: var(--accent); color: #fff; }
+  .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .price { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .ppm { color: var(--muted); font-size: 13px; font-weight: 500; margin-left: 6px; }
+  .title { font-weight: 600; }
+  .loc { color: var(--muted); font-size: 13px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+  .meta span { font-size: 12px; background: var(--chip); border-radius: 6px; padding: 2px 8px; }
+  .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 48px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stanovi Beograd</h1>
+  <div class="sub" id="sub">Učitavam…</div>
+</header>
+<div class="controls">
+  <div class="controls-inner">
+    <button class="chip" id="onlyMatch" aria-pressed="true">Samo po mojim kriterijumima</button>
+    <button class="chip" id="onlyNew" aria-pressed="false">Novo (24h)</button>
+    <select id="source" aria-label="Sajt"><option value="">Svi sajtovi</option></select>
+    <select id="sort" aria-label="Sortiranje">
+      <option value="new">Najnovije</option>
+      <option value="price">Najjeftinije</option>
+      <option value="ppm">Najniža cena/m²</option>
+      <option value="area">Najveća kvadratura</option>
+    </select>
+    <input type="search" id="q" placeholder="Traži lokaciju, ulicu…">
+    <span class="count" id="count"></span>
+  </div>
+</div>
+<main id="list"></main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n == null ? '' : Math.round(n).toLocaleString('sr-RS');
+const DAY = 86400;
+let data = { listings: [] };
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function safeUrl(u) { return /^https:\/\//.test(u || '') ? u : '#'; }
+function ago(ts) {
+  const s = Date.now() / 1000 - ts;
+  if (s < 3600) return 'pre ' + Math.max(1, Math.round(s / 60)) + ' min';
+  if (s < DAY) return 'pre ' + Math.round(s / 3600) + ' h';
+  return 'pre ' + Math.round(s / DAY) + ' d';
+}
+
+function render() {
+  const now = Date.now() / 1000;
+  const onlyMatch = $('onlyMatch').getAttribute('aria-pressed') === 'true';
+  const onlyNew = $('onlyNew').getAttribute('aria-pressed') === 'true';
+  const src = $('source').value;
+  const q = $('q').value.trim().toLowerCase();
+  let items = data.listings.filter((l) =>
+    (!onlyMatch || l.match) &&
+    (!onlyNew || now - l.first_seen < DAY) &&
+    (!src || l.source === src) &&
+    (!q || (l.title + ' ' + l.location).toLowerCase().includes(q)));
+  const key = { new: (l) => -l.first_seen, price: (l) => l.price ?? 1e12,
+                ppm: (l) => l.price_per_m2 ?? 1e12, area: (l) => -(l.area ?? 0) }[$('sort').value];
+  items.sort((a, b) => key(a) - key(b));
+  $('count').textContent = items.length + ' oglasa';
+  $('list').innerHTML = items.length ? items.map((l) => {
+    const isNew = now - l.first_seen < DAY;
+    const rooms = l.rooms ? parseFloat(l.rooms) : null;
+    return `<a class="card" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">
+      <div class="ph">
+        ${l.image ? `<img src="${esc(safeUrl(l.image))}" alt="" loading="lazy" referrerpolicy="no-referrer"
+            onerror="this.remove()">` : ''}
+        <div class="noimg">bez slike</div>
+        <div class="badges">
+          ${isNew ? '<span class="badge new">NOVO</span>' : ''}
+          ${l.match ? '<span class="badge match">✓ kriterijumi</span>' : ''}
+        </div>
+      </div>
+      <div class="body">
+        <div class="price">${l.price ? fmt(l.price) + ' €' : 'Cena na upit'}${l.price_per_m2 ? `<span class="ppm">${fmt(l.price_per_m2)} €/m²</span>` : ''}</div>
+        <div class="title">${esc(l.title)}</div>
+        <div class="loc">📍 ${esc(l.location)}</div>
+        <div class="meta">
+          ${l.area ? `<span>${fmt(l.area)} m²</span>` : ''}
+          ${rooms ? `<span>${rooms % 1 ? rooms : rooms.toFixed(0)} sob.</span>` : ''}
+          <span>${esc(l.source)}</span>
+          <span>${ago(l.first_seen)}</span>
+        </div>
+      </div>
+    </a>`;
+  }).join('') : '<div class="empty">Nema oglasa za ovaj izbor.</div>';
+}
+
+for (const id of ['onlyMatch', 'onlyNew']) {
+  $(id).addEventListener('click', (e) => {
+    const b = e.currentTarget;
+    b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+    render();
+  });
+}
+for (const id of ['source', 'sort']) $(id).addEventListener('change', render);
+$('q').addEventListener('input', render);
+
+fetch('listings.json', { cache: 'no-store' })
+  .then((r) => r.json())
+  .then((d) => {
+    data = d;
+    const sources = [...new Set(d.listings.map((l) => l.source))].sort();
+    $('source').insertAdjacentHTML('beforeend', sources.map((s) => `<option>${esc(s)}</option>`).join(''));
+    const upd = new Date(d.updated * 1000).toLocaleString('sr-RS', { dateStyle: 'short', timeStyle: 'short' });
+    $('sub').textContent = `Ažurirano ${upd} · kriterijumi: do ${fmt(d.max_price_per_m2)} €/m²` +
+      (d.max_total_price ? `, do ${fmt(d.max_total_price)} €` : '') + ` · ${d.locations.join(', ')}`;
+    render();
+  })
+  .catch(() => { $('sub').textContent = 'Ne mogu da učitam oglase (listings.json).'; });
+</script>
+</body>
+</html>
