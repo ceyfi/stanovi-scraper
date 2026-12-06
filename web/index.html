@@ -67,6 +67,19 @@
   .loc { color: var(--muted); font-size: 13px; }
   .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
   .meta span { font-size: 12px; background: var(--chip); border-radius: 6px; padding: 2px 8px; }
+  details.filters { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+  details.filters > summary {
+    cursor: pointer; list-style: none; padding: 10px 0 0; font-size: 14px; font-weight: 600; color: var(--accent);
+  }
+  details.filters > summary::-webkit-details-marker { display: none; }
+  .fgrid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); padding: 10px 0 4px; }
+  .fgrid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .fgrid input { font: inherit; font-size: 14px; color: var(--text); background: var(--card);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; }
+  .locs { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 10px; }
+  .locs .chip { font-size: 12px; padding: 4px 10px; }
+  .locs .chip small { color: var(--muted); margin-left: 4px; }
+  .reset { background: none; border: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 0 10px; }
   .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 48px 0; }
 </style>
 </head>
@@ -77,7 +90,7 @@
 </header>
 <div class="controls">
   <div class="controls-inner">
-    <button class="chip" id="onlyMatch" aria-pressed="true">Samo po mojim kriterijumima</button>
+    <button class="chip" id="onlyMatch" aria-pressed="false">Kriterijumi za Telegram</button>
     <button class="chip" id="onlyNew" aria-pressed="false">Novo (24h)</button>
     <select id="source" aria-label="Sajt"><option value="">Svi sajtovi</option></select>
     <select id="sort" aria-label="Sortiranje">
@@ -89,6 +102,19 @@
     <input type="search" id="q" placeholder="Traži lokaciju, ulicu…">
     <span class="count" id="count"></span>
   </div>
+  <details class="filters" id="filters">
+    <summary>⚙ Moji filteri <span id="factive"></span></summary>
+    <div class="fgrid">
+      <label>Cena do (€)<input type="number" inputmode="numeric" id="fPriceMax" placeholder="npr. 100000" min="0" step="1000"></label>
+      <label>Cena od (€)<input type="number" inputmode="numeric" id="fPriceMin" placeholder="" min="0" step="1000"></label>
+      <label>Kvadratura od (m²)<input type="number" inputmode="numeric" id="fAreaMin" placeholder="npr. 40" min="0"></label>
+      <label>Kvadratura do (m²)<input type="number" inputmode="numeric" id="fAreaMax" min="0"></label>
+      <label>Cena/m² do (€)<input type="number" inputmode="numeric" id="fPpmMax" placeholder="npr. 2500" min="0" step="100"></label>
+      <label>Sobe od<input type="number" inputmode="decimal" id="fRoomsMin" placeholder="npr. 2" min="0" step="0.5"></label>
+    </div>
+    <div class="locs" id="locs"></div>
+    <button class="reset" id="freset" type="button">Poništi filtere</button>
+  </details>
 </div>
 <main id="list"></main>
 
@@ -97,6 +123,23 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n) => n == null ? '' : Math.round(n).toLocaleString('sr-RS');
 const DAY = 86400;
 let data = { listings: [] };
+const NUM = ['fPriceMax', 'fPriceMin', 'fAreaMin', 'fAreaMax', 'fPpmMax', 'fRoomsMin'];
+const selLocs = new Set();
+const locKey = (l) => (l.location || '').split(',')[0].trim().toLowerCase();
+const num = (id) => { const v = parseFloat($(id).value); return isNaN(v) ? null : v; };
+function saveFilters() {
+  try {
+    localStorage.setItem('stanovi-filteri', JSON.stringify({
+      ...Object.fromEntries(NUM.map((id) => [id, $(id).value])), locs: [...selLocs] }));
+  } catch (e) {}
+}
+function loadFilters() {
+  try {
+    const f = JSON.parse(localStorage.getItem('stanovi-filteri') || '{}');
+    NUM.forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
+    (f.locs || []).forEach((x) => selLocs.add(x));
+  } catch (e) {}
+}
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -109,7 +152,36 @@ function ago(ts) {
   return 'pre ' + Math.round(s / DAY) + ' d';
 }
 
+function passNum(l) {
+  const pMax = num('fPriceMax'), pMin = num('fPriceMin'), aMin = num('fAreaMin'),
+        aMax = num('fAreaMax'), ppm = num('fPpmMax'), rMin = num('fRoomsMin');
+  if ((pMax || pMin) && !l.price) return false;
+  if (pMax && l.price > pMax) return false;
+  if (pMin && l.price < pMin) return false;
+  if (aMin && !(l.area >= aMin)) return false;
+  if (aMax && !(l.area <= aMax)) return false;
+  if (ppm && !(l.price_per_m2 && l.price_per_m2 <= ppm)) return false;
+  if (rMin && !(parseFloat(l.rooms) >= rMin)) return false;
+  if (selLocs.size && !selLocs.has(locKey(l))) return false;
+  return true;
+}
+
+function renderLocs() {
+  const counts = {};
+  const names = {};
+  for (const l of data.listings) {
+    const k = locKey(l); if (!k) continue;
+    counts[k] = (counts[k] || 0) + 1;
+    if (!names[k]) names[k] = (l.location || '').split(',')[0].trim();
+  }
+  const keys = Object.keys(counts).filter((k) => counts[k] >= 3 || selLocs.has(k)).sort((a, b) => counts[b] - counts[a]);
+  $('locs').innerHTML = keys.map((k) =>
+    `<button class="chip" type="button" data-loc="${esc(k)}" aria-pressed="${selLocs.has(k)}">${esc(names[k])}<small>${counts[k]}</small></button>`).join('');
+}
+
 function render() {
+  const nActive = NUM.filter((id) => $(id).value !== '').length + (selLocs.size ? 1 : 0);
+  $('factive').textContent = nActive ? `(${nActive} aktivno)` : '';
   const now = Date.now() / 1000;
   const onlyMatch = $('onlyMatch').getAttribute('aria-pressed') === 'true';
   const onlyNew = $('onlyNew').getAttribute('aria-pressed') === 'true';
@@ -119,7 +191,8 @@ function render() {
     (!onlyMatch || l.match) &&
     (!onlyNew || now - l.first_seen < DAY) &&
     (!src || l.source === src) &&
-    (!q || (l.title + ' ' + l.location).toLowerCase().includes(q)));
+    (!q || (l.title + ' ' + l.location).toLowerCase().includes(q)) &&
+    passNum(l));
   const key = { new: (l) => -l.first_seen, price: (l) => l.price ?? 1e12,
                 ppm: (l) => l.price_per_m2 ?? 1e12, area: (l) => -(l.area ?? 0) }[$('sort').value];
   items.sort((a, b) => key(a) - key(b));
@@ -161,6 +234,20 @@ for (const id of ['onlyMatch', 'onlyNew']) {
 }
 for (const id of ['source', 'sort']) $(id).addEventListener('change', render);
 $('q').addEventListener('input', render);
+NUM.forEach((id) => $(id).addEventListener('input', () => { saveFilters(); render(); }));
+$('locs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-loc]'); if (!b) return;
+  const k = b.dataset.loc;
+  selLocs.has(k) ? selLocs.delete(k) : selLocs.add(k);
+  b.setAttribute('aria-pressed', selLocs.has(k));
+  saveFilters(); render();
+});
+$('freset').addEventListener('click', () => {
+  NUM.forEach((id) => { $(id).value = ''; }); selLocs.clear();
+  saveFilters(); renderLocs(); render();
+});
+loadFilters();
+if (NUM.some((id) => $(id).value !== '') || selLocs.size) $('filters').open = true;
 
 fetch('listings.json', { cache: 'no-store' })
   .then((r) => r.json())
@@ -169,8 +256,9 @@ fetch('listings.json', { cache: 'no-store' })
     const sources = [...new Set(d.listings.map((l) => l.source))].sort();
     $('source').insertAdjacentHTML('beforeend', sources.map((s) => `<option>${esc(s)}</option>`).join(''));
     const upd = new Date(d.updated * 1000).toLocaleString('sr-RS', { dateStyle: 'short', timeStyle: 'short' });
-    $('sub').textContent = `Ažurirano ${upd} · kriterijumi: do ${fmt(d.max_price_per_m2)} €/m²` +
+    $('sub').textContent = `Ažurirano ${upd} · Telegram kriterijumi: do ${fmt(d.max_price_per_m2)} €/m²` +
       (d.max_total_price ? `, do ${fmt(d.max_total_price)} €` : '') + ` · ${d.locations.join(', ')}`;
+    renderLocs();
     render();
   })
   .catch(() => { $('sub').textContent = 'Ne mogu da učitam oglase (listings.json).'; });

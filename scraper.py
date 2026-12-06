@@ -702,7 +702,9 @@ def scrape_4zida(config):
                     # pa bez provere grada stižu oglasi iz Novog Sada.
                     if 'beograd' not in normalize_text(location_str):
                         continue
-                    if not is_target_location(location_str, targets):
+                    # all_locations (--cloud, za web stranicu): ceo Beograd;
+                    # Telegram i dalje filtrira po target_locations u filter_match().
+                    if not config.get('all_locations') and not is_target_location(location_str, targets):
                         continue
 
                     ad_id = str(ad.get('id', ''))
@@ -943,7 +945,9 @@ def scrape_nekretnine(config):
 
                     # Filter po lokaciji — is_target_location normalizuje dijakritike
                     # (vidi komentar u scrape_4zida)
-                    if not is_target_location(location_str, targets):
+                    # all_locations (--cloud, za web stranicu): ceo Beograd;
+                    # Telegram i dalje filtrira po target_locations u filter_match().
+                    if not config.get('all_locations') and not is_target_location(location_str, targets):
                         continue
 
                     # Površina: "114 m²"
@@ -1337,7 +1341,7 @@ def export_listings(all_listings, path, targets, max_ppm2, max_total):
 LOCAL_LOG_FILE = BASE_DIR / 'scraper_log.txt'
 
 
-def main(scrapers=None, seen_file=None, export_file=None):
+def main(scrapers=None, seen_file=None, export_file=None, all_locations=False):
     scrapers = scrapers or SCRAPERS_ACTIONS
     seen_file = seen_file or SEEN_FILE
     logger.info("=" * 50)
@@ -1346,6 +1350,8 @@ def main(scrapers=None, seen_file=None, export_file=None):
     logger.info("=" * 50)
 
     config = load_config()
+    if all_locations:
+        config['all_locations'] = True
     # Prvi run sa novim seen fajlom je "tih": samo zapamti sve postojeće oglase,
     # inače bi odjednom stigle desetine notifikacija za stare oglase.
     first_run = not seen_file.exists()
@@ -1504,7 +1510,8 @@ if __name__ == '__main__':
         # sesija posle svakog runa commituje na granu.
         try:
             main(scrapers=[s for s in SCRAPERS_ALL if not s[0].startswith('Halo')],
-                 seen_file=SEEN_CLOUD_FILE, export_file=WEB_LISTINGS_FILE)
+                 seen_file=SEEN_CLOUD_FILE, export_file=WEB_LISTINGS_FILE,
+                 all_locations=True)
         except Exception:
             logger.exception("❌ Cloud run pao")
             sys.exit(1)
