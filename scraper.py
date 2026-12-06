@@ -8,6 +8,7 @@ Prati oglase na Halo Oglasi, 4zida.rs i City Expert.
 import requests
 import json
 import os
+import sys
 import re
 import time
 import logging
@@ -73,12 +74,18 @@ HEADERS = {
 
 # SSL verify: lokalno isključen (antivirus/proxy intercept HTTPS-a),
 # na GitHub Actions (CI=true) uključen — tamo nema proxy-ja i SSL radi normalno
-SSL_VERIFY = os.environ.get('CI') == 'true'
+# --cloud: satni run u Claude Code cloud sesiji. Tamo sav saobraćaj MORA ići
+# kroz proxy okruženja (sa njegovim CA sertifikatom), pa ga ne zaobilazimo.
+CLOUD = '--cloud' in sys.argv
+SSL_VERIFY = os.environ.get('CI') == 'true' or CLOUD
 
 # Zaobiđi lokalni proxy (antivirus/korporativni) koji blokira HTTPS tunel
 # Ovo ne utiče na GitHub Actions gde nema proxy-ja
-os.environ['NO_PROXY'] = '*'
-os.environ['no_proxy'] = '*'
+if not CLOUD:
+    os.environ['NO_PROXY'] = '*'
+    os.environ['no_proxy'] = '*'
+# proxies= za Telegram i slike: lokalno direktno, u cloudu kroz proxy okruženja
+NO_PROXIES = None if CLOUD else {'http': '', 'https': ''}
 
 # ============================================================
 # CONFIG & STATE
@@ -152,7 +159,7 @@ def send_telegram(token, chat_id, message, retries=3):
     for attempt in range(1, retries + 1):
         try:
             r = requests.post(url, data=data, timeout=10, verify=SSL_VERIFY,
-                              proxies={'http': '', 'https': ''})
+                              proxies=NO_PROXIES)
             r.raise_for_status()
             logger.info("✅ Telegram poruka poslata")
             return True
@@ -174,7 +181,7 @@ def send_telegram_photo(token, chat_id, image_url, caption):
     Vraća False ako bilo šta ne uspe — pozivalac tada šalje običnu tekst poruku."""
     try:
         img = requests.get(image_url, headers=IMAGE_HEADERS, timeout=15, verify=SSL_VERIFY,
-                           proxies={'http': '', 'https': ''})
+                           proxies=NO_PROXIES)
         img.raise_for_status()
         ctype = img.headers.get('content-type', 'image/jpeg').split(';')[0]
         if not ctype.startswith('image/') or ctype in ('image/avif', 'image/svg+xml'):
@@ -184,7 +191,7 @@ def send_telegram_photo(token, chat_id, image_url, caption):
             f"https://api.telegram.org/bot{token}/sendPhoto",
             data={'chat_id': chat_id, 'caption': caption[:1024], 'parse_mode': 'HTML'},
             files={'photo': ('slika.' + ctype.split('/')[-1], img.content, ctype)},
-            timeout=30, verify=SSL_VERIFY, proxies={'http': '', 'https': ''},
+            timeout=30, verify=SSL_VERIFY, proxies=NO_PROXIES,
         )
         r.raise_for_status()
         logger.info("✅ Telegram poruka sa slikom poslata")
@@ -1101,7 +1108,7 @@ def get_telegram_updates(token, offset=None, timeout=30):
         params['offset'] = offset
     try:
         r = requests.get(url, params=params, timeout=timeout + 10, verify=SSL_VERIFY,
-                         proxies={'http': '', 'https': ''})
+                         proxies=NO_PROXIES)
         if r.status_code == 409:
             logger.info("ℹ️  getUpdates 409 — druga instanca (lokalni listener) već sluša, preskačem.")
             return []
@@ -1291,6 +1298,7 @@ def run_telegram_listener(config):
 # Lokalni (Task Scheduler) run koristi poseban seen fajl: seen.json je u gitu
 # i menja ga GitHub Actions, pa bi deljenje pravilo git konflikte.
 SEEN_LOCAL_FILE = BASE_DIR / 'seen_local.json'
+SEEN_CLOUD_FILE = BASE_DIR / 'seen_cloud.json'
 LOCAL_LOG_FILE = BASE_DIR / 'scraper_log.txt'
 
 
@@ -1449,6 +1457,18 @@ if __name__ == '__main__':
             main(scrapers=SCRAPERS_ALL, seen_file=SEEN_LOCAL_FILE)
         except Exception:
             logger.exception("❌ Lokalni run pao")
+            sys.exit(1)
+        sys.exit(0)
+
+    if CLOUD:
+        # Satni run u Claude Code cloud sesiji: Halo blokira serverske IP
+        # adrese (403), pa samo ostali sajtovi; sopstveni seen fajl koji
+        # sesija posle svakog runa commituje na granu.
+        try:
+            main(scrapers=[s for s in SCRAPERS_ALL if not s[0].startswith('Halo')],
+                 seen_file=SEEN_CLOUD_FILE)
+        except Exception:
+            logger.exception("❌ Cloud run pao")
             sys.exit(1)
         sys.exit(0)
 
