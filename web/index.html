@@ -80,6 +80,16 @@
   .locs .chip { font-size: 12px; padding: 4px 10px; }
   .locs .chip small { color: var(--muted); margin-left: 4px; }
   .reset { background: none; border: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 0 10px; }
+  .updated {
+    position: fixed; right: 16px; bottom: 16px; z-index: 3;
+    background: var(--card); color: var(--text); border: 1px solid var(--line);
+    border-radius: 999px; padding: 8px 14px; font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12); display: flex; align-items: center; gap: 8px;
+  }
+  .updated .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .updated.stale .dot { background: var(--new); }
+  .updated small { color: var(--muted); }
+  main { padding-bottom: 72px; }
   .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 48px 0; }
 </style>
 </head>
@@ -117,6 +127,7 @@
   </details>
 </div>
 <main id="list"></main>
+<div class="updated" id="updated" hidden><span class="dot"></span><span>Oglasi i cene ažurirani <b id="updAt"></b> <small id="updAgo"></small></span></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -256,6 +267,15 @@ fetch('listings.json', { cache: 'no-store' })
     const sources = [...new Set(d.listings.map((l) => l.source))].sort();
     $('source').insertAdjacentHTML('beforeend', sources.map((s) => `<option>${esc(s)}</option>`).join(''));
     const upd = new Date(d.updated * 1000).toLocaleString('sr-RS', { dateStyle: 'short', timeStyle: 'short' });
+    const tick = () => {
+      $('updAt').textContent = new Date(d.updated * 1000).toLocaleString('sr-RS',
+        { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+      $('updAgo').textContent = '(' + ago(d.updated) + ')';
+      // Run je svaka 2 sata; posle 3 sata bez osvežavanja tačka postaje narandžasta
+      $('updated').classList.toggle('stale', Date.now() / 1000 - d.updated > 3 * 3600);
+    };
+    tick(); setInterval(tick, 60000);
+    $('updated').hidden = false;
     $('sub').textContent = `Ažurirano ${upd} · Telegram kriterijumi: do ${fmt(d.max_price_per_m2)} €/m²` +
       (d.max_total_price ? `, do ${fmt(d.max_total_price)} €` : '') + ` · ${d.locations.join(', ')}`;
     renderLocs();
