@@ -1301,8 +1301,10 @@ def fetch_pending_commands(config):
         if res:
             logger.info(f"📩 Komanda '{text[:60]}' od {chat_id}")
             send_telegram(token, chat_id, res[0])
+            RUN_COMMANDS.append(text[:60])
         elif TELEGRAM_CMD_RE.match(text):
             svi.append((chat_id, text))
+            RUN_COMMANDS.append(text[:60])
     # Potvrdi Telegram-u da su ovi update-ovi obrađeni
     get_telegram_updates(token, offset=updates[-1]['update_id'] + 1, timeout=0)
     return svi
@@ -1485,6 +1487,9 @@ WEB_LISTINGS_FILE = BASE_DIR / 'web' / 'listings.json'
 
 
 WEB_HALO_FILE = BASE_DIR / 'web' / 'listings_halo.json'
+# Dnevnik run-ova za jutarnji izveštaj (odvojeni fajlovi = bez git konflikata)
+RUNS_CLOUD_FILE = BASE_DIR / 'runs_cloud.json'
+RUNS_LOCAL_FILE = BASE_DIR / 'runs_local.json'
 WEB_STATS_FILE = BASE_DIR / 'web' / 'stats.json'
 # Grana koju objavljuje Vercel (stanovi-beograd). Lokalni Halo run pushuje ovde.
 WEB_BRANCH = 'claude/twitter-access-messaging-anytjb'
@@ -1536,10 +1541,49 @@ def git_sync_push(paths, message):
 LOCAL_LOG_FILE = BASE_DIR / 'scraper_log.txt'
 
 
+class _ErrorCollector(logging.Handler):
+    """Pamti greške i upozorenja iz jednog run-a (za dnevni izveštaj)."""
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.items = []
+
+    def emit(self, record):
+        if len(self.items) < 10:
+            self.items.append(f"{record.levelname}: {record.getMessage()[:200]}")
+
+
+RUN_COMMANDS = []  # Telegram komande obrađene u ovom run-u
+
+
+def append_run_log(path, entry, keep_days=7):
+    """Dopiše jedan run u JSON log (lista), čuva poslednjih keep_days dana."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            runs = json.load(f)
+    except (OSError, ValueError):
+        runs = []
+    cutoff = time.time() - keep_days * 86400
+    runs = [r for r in runs if r.get('ts', 0) >= cutoff] + [entry]
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(runs, f, ensure_ascii=False, separators=(',', ':'))
+
+
 def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
-         stats_file=None, dup_check_files=()):
+         stats_file=None, dup_check_files=(), run_log_file=None, mode='manual'):
     scrapers = scrapers or SCRAPERS_ACTIONS
     seen_file = seen_file or SEEN_FILE
+    started = time.time()
+    collector = _ErrorCollector()
+    logging.getLogger().addHandler(collector)
+    try:
+        _main(scrapers, seen_file, export_file, all_locations, stats_file, dup_check_files,
+              run_log_file, mode, started, collector)
+    finally:
+        logging.getLogger().removeHandler(collector)
+
+
+def _main(scrapers, seen_file, export_file, all_locations, stats_file, dup_check_files,
+          run_log_file, mode, started, collector):
     logger.info("=" * 50)
     logger.info("🔍 Pokretanje scrapera za stanove")
     logger.info(f"🕐 {datetime.now().strftime('%d.%m.%Y %H:%M:%S')}")
@@ -1585,6 +1629,8 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
 
     new_total = 0
     sent_total = 0
+    sent_items = []
+    drop_items = []
 
     # Ključevi već poznatih oglasa (svi sajtovi, prethodni run). Novi oglas sa istim
     # ključem je isti stan sa drugog sajta ili ponovo postavljen oglas — bez poruke.
@@ -1643,6 +1689,7 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
                     time.sleep(1.5)
                 if any_sent:
                     seen[lid] = time.time()
+                    sent_items.append({k: listing.get(k) for k in ('source', 'title', 'location', 'price', 'url')})
                 else:
                     # Nijedno slanje nije uspelo — NE upisujemo u seen,
                     # sledeći run će ponovo pokušati da pošalje ovaj match.
@@ -1677,6 +1724,8 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
                     or send_telegram(telegram_token, cid, msg)
                 drops_sent += bool(ok)
                 time.sleep(1.5)
+            drop_items.append({'title': item.get('title'), 'location': item.get('location'),
+                               'old': old_price, 'price': item['price'], 'url': item['url']})
 
     logger.info(f"\n📊 Rezultati:")
     logger.info(f"   Novi oglasi: {new_total}")
@@ -1692,6 +1741,20 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
         answer_svi_commands(config, pending_svi, all_listings)
     except Exception as e:
         logger.error(f"❌ Greška pri obradi Telegram komandi: {e}")
+
+    if run_log_file:
+        by_source = {}
+        for l in all_listings:
+            by_source[l.get('source', '?')] = by_source.get(l.get('source', '?'), 0) + 1
+        try:
+            append_run_log(run_log_file, {
+                'ts': int(started), 'duration': int(time.time() - started), 'mode': mode,
+                'scraped': by_source, 'new': new_total, 'sent': sent_total,
+                'sent_items': sent_items[:20], 'drops': drop_items[:20],
+                'commands': RUN_COMMANDS[:10], 'problems': collector.items,
+            })
+        except Exception as e:
+            logger.error(f"❌ Ne mogu da upišem {run_log_file}: {e}")
 
     logger.info("✅ Scraping završen.\n")
 
@@ -1749,9 +1812,10 @@ if __name__ == '__main__':
                 main(scrapers=[s for s in SCRAPERS_ALL if s[0].startswith('Halo')],
                      seen_file=SEEN_LOCAL_FILE,
                      export_file=WEB_HALO_FILE if on_branch else None,
-                     dup_check_files=(WEB_LISTINGS_FILE, WEB_HALO_FILE))
+                     dup_check_files=(WEB_LISTINGS_FILE, WEB_HALO_FILE),
+                     run_log_file=RUNS_LOCAL_FILE if on_branch else None, mode='racunar (Halo)')
                 if on_branch:
-                    git_sync_push([p for p in (WEB_HALO_FILE, CRITERIA_FILE) if p.exists()], 'chore: Halo oglasi za web')
+                    git_sync_push([p for p in (WEB_HALO_FILE, CRITERIA_FILE, RUNS_LOCAL_FILE) if p.exists()], 'chore: Halo oglasi za web')
         except Exception:
             logger.exception("❌ Lokalni run pao")
             sys.exit(1)
@@ -1765,7 +1829,8 @@ if __name__ == '__main__':
             main(scrapers=[s for s in SCRAPERS_ALL if not s[0].startswith('Halo')],
                  seen_file=SEEN_CLOUD_FILE, export_file=WEB_LISTINGS_FILE,
                  all_locations=True, stats_file=WEB_STATS_FILE,
-                 dup_check_files=(WEB_LISTINGS_FILE, WEB_HALO_FILE))
+                 dup_check_files=(WEB_LISTINGS_FILE, WEB_HALO_FILE),
+                 run_log_file=RUNS_CLOUD_FILE, mode='cloud')
         except Exception:
             logger.exception("❌ Cloud run pao")
             sys.exit(1)

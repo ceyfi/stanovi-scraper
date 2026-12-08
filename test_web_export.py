@@ -99,3 +99,12 @@ def test_criteria_commands(tmp_path, monkeypatch):
     import json
     saved = json.load(open(tmp_path / 'k.json'))
     assert saved == {'max_total_price': None, 'max_price_per_m2': 1800, 'target_locations': ['Zemun', 'Stari Grad']}
+
+
+def test_append_run_log(tmp_path):
+    import scraper, json, time
+    p = tmp_path / 'r.json'
+    json.dump([{'ts': 1}, {'ts': int(time.time()) - 100}], open(p, 'w'))
+    scraper.append_run_log(p, {'ts': int(time.time()), 'new': 2})
+    runs = json.load(open(p))
+    assert len(runs) == 2 and runs[-1]['new'] == 2
