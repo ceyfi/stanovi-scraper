@@ -10,7 +10,7 @@
   body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
   #map { flex: 1; min-height: 300px; background: var(--chip); }
   .mapbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px 10px; border-bottom: 1px solid var(--line); }
-  .mapbar input { width: 130px; }
+  .mapbar input { width: 130px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
   .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); align-items: center; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; border: 2px solid var(--card); box-sizing: content-box; }
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--text); }
@@ -40,7 +40,7 @@
   <button class="chip" data-flag="fav" aria-pressed="false">★ Omiljeni</button>
   <input type="number" id="maxPrice" inputmode="numeric" placeholder="Cena do €" aria-label="Maksimalna cena">
   <div class="legend">
-    <span><i style="background:var(--accent)"></i>oglas</span>
+    <span><i style="background:var(--muted)"></i>oglas</span>
     <span><i style="background:var(--good)"></i>10%+ ispod proseka</span>
     <span><i style="background:var(--drop)"></i>pojeftinio</span>
   </div>
@@ -81,7 +81,7 @@ function render() {
     && (!flags.has('match') || l.match) && (!flags.has('drop') || l.drop)
     && (!flags.has('cheap') || (l.vsavg != null && l.vsavg <= -10)) && (!flags.has('fav') || favs.has(l.id)));
   layer.clearLayers();
-  const c = { base: css('--accent'), good: css('--good'), drop: css('--drop'), ring: css('--card') };
+  const c = { base: css('--muted'), good: css('--good'), drop: css('--drop'), ring: css('--card') };
   // crtaj obične prvo, istaknute preko njih
   list.sort((a, b) => (!!a.drop - !!b.drop) || ((b.vsavg ?? 0) - (a.vsavg ?? 0))).forEach((l) => {
     const col = l.drop ? c.drop : (l.vsavg != null && l.vsavg <= -10 ? c.good : c.base);
