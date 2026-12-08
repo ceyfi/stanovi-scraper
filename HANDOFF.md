@@ -24,7 +24,9 @@ Kratak pregled za novu Claude Code sesiju. Pročitaj ovo umesto cele istorije.
   localStorage), `stats.html` (medijana €/m² po opštini + trend), zajednički
   `common.js` (spaja cloud + Halo, duplikati, medijane) i `style.css`. Vercel projekat
   `stanovi-beograd` → https://stanovi-beograd.vercel.app (objavljuje se sama na svaki push).
-- `config.json` — Telegram kriterijumi: lokacije, max €/m², max cena.
+- `config.json` — podrazumevani kriterijumi; `kriterijumi.json` (ako postoji) ih
+  menja — piše ga Telegram komanda `/cena`, `/m2`, `/lokacije` (u cloudu na
+  početku runa, lokalno iz `--listen`). `run_cloud.sh` ga commituje.
 
 ## Okruženje (cloud environment "stanovi-scraper")
 - Varijable `TELEGRAM_TOKEN` i `TELEGRAM_CHAT_ID` su u okruženju (ne u repou).

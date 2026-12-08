@@ -98,6 +98,10 @@ NO_PROXIES = None if CLOUD else {'http': '', 'https': ''}
 # CONFIG & STATE
 # ============================================================
 
+CRITERIA_FILE = BASE_DIR / 'kriterijumi.json'
+CRITERIA_KEYS = ('max_total_price', 'max_price_per_m2', 'target_locations')
+
+
 def load_config():
     """Učitaj konfiguraciju iz config.json ili env varijabli (GitHub Actions)."""
     config = {
@@ -119,6 +123,15 @@ def load_config():
             # Može biti više ID-ova razdvojenih zarezom: "123,456"
             extra = [x.strip() for x in os.environ['TELEGRAM_EXTRA_CHAT_IDS'].split(',') if x.strip()]
             config['telegram_extra_chat_ids'] = extra
+    # Kriterijumi promenjeni Telegram komandama (/cena, /m2, /lokacije) — poseban
+    # fajl bez tajni, pa sme u git i deli se između clouda i Windows računara.
+    if CRITERIA_FILE.exists():
+        try:
+            with open(CRITERIA_FILE, encoding='utf-8') as f:
+                crit = json.load(f)
+            config.update({k: v for k, v in crit.items() if k in CRITERIA_KEYS})
+        except (OSError, ValueError) as e:
+            logger.warning(f"⚠️  {CRITERIA_FILE.name} nije čitljiv: {e}")
     return config
 
 # Koliko dana čuvamo ID u seen.json otkad je POSLEDNJI PUT viđen u feedu.
@@ -374,6 +387,8 @@ def normalize_text(text):
     return text.lower().translate(_DIACRITICS_MAP).replace('dj', 'd')
 
 def is_target_location(location_text, targets):
+    if not targets or '*' in targets:
+        return True  # /lokacije sve → ceo Beograd
     loc = normalize_text(location_text)
     return any(normalize_text(t) in loc for t in targets)
 
@@ -1166,6 +1181,143 @@ def filter_match(listing, targets, max_ppm2, max_total):
 # ============================================================
 
 TELEGRAM_CMD_RE = re.compile(r'^/svi(\d+)?\b')
+CRITERIA_CMD_RE = re.compile(r'^/(cena|m2|lokacije|kriterijumi|pomoc|pomoć|help|start)(?:@\w+)?\b\s*(.*)$', re.I | re.S)
+
+HELP_TEXT = (
+    "🤖 <b>Komande</b>\n"
+    "/kriterijumi — trenutni kriterijumi\n"
+    "/cena 150000 — max ukupna cena (/cena bez = bez limita)\n"
+    "/m2 2000 — max cena po m² (/m2 bez = bez limita)\n"
+    "/lokacije Zemun, Novi Beograd — zameni spisak\n"
+    "/lokacije +Vračar ili -Zemun — dodaj / izbaci\n"
+    "/lokacije sve — ceo Beograd\n"
+    "/svi — svi trenutni oglasi po kriterijumima\n"
+    "/svi100 — svi do 100.000 €"
+)
+
+
+def format_criteria(config):
+    total = config.get('max_total_price')
+    ppm2 = config.get('max_price_per_m2')
+    locs = config.get('target_locations') or []
+    eur = lambda n: f"{n:,.0f} €".replace(',', '.')
+    return (
+        "📋 <b>Kriterijumi za Telegram</b>\n"
+        f"💶 Cena: {'do ' + eur(total) if total else 'bez limita'}\n"
+        f"📐 Po m²: {'do ' + eur(ppm2) if ppm2 else 'bez limita'}\n"
+        f"📍 Lokacije: {'ceo Beograd' if not locs or '*' in locs else ', '.join(locs)}"
+    )
+
+
+def parse_amount(text):
+    """'150000', '150.000', '150k', '150' (= hiljade) → int; 'bez'/'0' → None. Greška → ValueError."""
+    t = text.strip().lower().replace('€', '').replace('eur', '').strip()
+    if t in ('bez', 'nema', 'sve', '0', 'off', '-'):
+        return None
+    mult = 1000 if t.endswith('k') else 1
+    t = t.rstrip('k').replace('.', '').replace(',', '').replace(' ', '')
+    n = int(t) * mult
+    if n < 0:
+        raise ValueError
+    return n
+
+
+def save_criteria(config):
+    data = {k: config.get(k) for k in CRITERIA_KEYS}
+    with open(CRITERIA_FILE, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+
+
+def handle_criteria_command(config, text):
+    """Obradi /cena, /m2, /lokacije, /kriterijumi, /pomoc. Menja config (i kriterijumi.json).
+    Vraća (odgovor, promenjeno) ili None ako tekst nije ova komanda."""
+    m = CRITERIA_CMD_RE.match(text.strip())
+    if not m:
+        return None
+    cmd, arg = m.group(1).lower(), m.group(2).strip()
+    if cmd in ('pomoc', 'pomoć', 'help', 'start'):
+        return HELP_TEXT, False
+    if cmd == 'kriterijumi' or not arg:
+        return format_criteria(config) + "\n\n/pomoc za komande", False
+
+    if cmd in ('cena', 'm2'):
+        try:
+            n = parse_amount(arg)
+        except ValueError:
+            return f"❌ Ne razumem iznos '{arg}'. Primer: /{cmd} {'150000' if cmd == 'cena' else '2000'}", False
+        if n is not None and cmd == 'cena' and n < 1000:
+            n *= 1000  # /cena 150 → 150.000 €
+        key = 'max_total_price' if cmd == 'cena' else 'max_price_per_m2'
+        config[key] = n
+    else:  # lokacije
+        locs = [x for x in (config.get('target_locations') or []) if x != '*']
+        if arg.lower() in ('sve', 'ceo beograd', 'beograd', '*'):
+            locs = ['*']
+        elif arg[0] in '+-':
+            for part in re.split(r'\s*,\s*', arg):
+                if not part:
+                    continue
+                name = part[1:].strip() if part[0] in '+-' else part
+                sign = part[0] if part[0] in '+-' else '+'
+                if not name:
+                    continue
+                existing = [x for x in locs if normalize_text(x) == normalize_text(name)]
+                if sign == '+' and not existing:
+                    locs.append(name)
+                elif sign == '-':
+                    locs = [x for x in locs if x not in existing]
+        else:
+            locs = [x.strip() for x in re.split(r'\s*,\s*', arg) if x.strip()]
+        if not locs:
+            return "❌ Spisak lokacija bi bio prazan. Za ceo Beograd: /lokacije sve", False
+        config['target_locations'] = locs
+    save_criteria(config)
+    return "✅ Sačuvano.\n\n" + format_criteria(config), True
+
+
+def fetch_pending_commands(config):
+    """Jednom (bez čekanja) pokupi Telegram poruke: kriterijum-komande obradi odmah
+    (da važe već u ovom run-u), a /svi komande vrati da se obrade posle skrejpovanja.
+    Vraća listu (chat_id, text) za /svi."""
+    token = config.get('telegram_token', '')
+    allowed = get_allowed_chat_ids(config)
+    if not token or not allowed:
+        return []
+    updates = get_telegram_updates(token, timeout=0)
+    if not updates:
+        return []
+    svi = []
+    for upd in updates:
+        msg = upd.get('message') or upd.get('channel_post')
+        if not msg:
+            continue
+        chat_id = str(msg.get('chat', {}).get('id', ''))
+        text = (msg.get('text') or '').strip()
+        if chat_id not in allowed:
+            logger.warning(f"⚠️  Ignorišem poruku od nepoznatog chat_id: {chat_id}")
+            continue
+        res = handle_criteria_command(config, text)
+        if res:
+            logger.info(f"📩 Komanda '{text[:60]}' od {chat_id}")
+            send_telegram(token, chat_id, res[0])
+        elif TELEGRAM_CMD_RE.match(text):
+            svi.append((chat_id, text))
+    # Potvrdi Telegram-u da su ovi update-ovi obrađeni
+    get_telegram_updates(token, offset=updates[-1]['update_id'] + 1, timeout=0)
+    return svi
+
+
+def answer_svi_commands(config, svi, prefetched):
+    token = config.get('telegram_token', '')
+    for chat_id, text in svi:
+        m = TELEGRAM_CMD_RE.match(text)
+        override_total = int(m.group(1)) * 1000 if m.group(1) else None
+        logger.info(f"📩 Komanda '{text}' od {chat_id}")
+        try:
+            handle_svi_command(config, chat_id, token, override_total, prefetched=prefetched)
+        except Exception as e:
+            logger.error(f"❌ Greška u handle_svi_command: {e}")
 
 
 def get_telegram_updates(token, offset=None, timeout=30):
@@ -1203,7 +1355,7 @@ def handle_svi_command(config, chat_id, telegram_token, override_total=None, pre
         ppm2_cap = None
     else:
         max_total = config.get('max_total_price')
-        ppm2_cap = int(config.get('max_price_per_m2', 2000))
+        ppm2_cap = config.get('max_price_per_m2', 2000)
 
     cena_txt = f" do {max_total:,.0f} €".replace(',', '.') if max_total else ""
 
@@ -1263,56 +1415,6 @@ def get_allowed_chat_ids(config):
     return ids
 
 
-def handle_pending_commands(config, prefetched=None):
-    """Jednokratna (bez long-polla) provera neodgovorenih /svi komandi.
-    Poziva se iz main() na GitHub Actions, da komande rade i kad lokalni
-    --listen nije pokrenut (npr. računar ugašen) — odgovor tada stiže
-    na sledećem satnom run-u umesto za par sekundi.
-
-    Nema dupliranja odgovora: Telegram svaki update isporučuje samo jednom,
-    pa ko ga prvi pokupi (lokalni listener ili Actions) taj i odgovara.
-    Ako lokalni listener trenutno long-polluje, Actions dobije 409 i preskoči."""
-    token = config.get('telegram_token', '')
-    if not token:
-        return
-    allowed = get_allowed_chat_ids(config)
-    if not allowed:
-        logger.warning("⚠️  Nema dozvoljenih chat ID-ova — preskačem proveru komandi.")
-        return
-
-    updates = get_telegram_updates(token, timeout=0)  # timeout=0 → ne čekamo, uzmi šta je u redu
-    if not updates:
-        return
-
-    last_update_id = None
-    handled = 0
-    for upd in updates:
-        last_update_id = upd['update_id']
-        msg = upd.get('message') or upd.get('channel_post')
-        if not msg:
-            continue
-        chat_id = str(msg.get('chat', {}).get('id', ''))
-        text = (msg.get('text') or '').strip()
-        if chat_id not in allowed:
-            logger.warning(f"⚠️  Ignorišem poruku od nepoznatog chat_id: {chat_id}")
-            continue
-        m = TELEGRAM_CMD_RE.match(text)
-        if not m:
-            continue
-        logger.info(f"📩 [Actions] Komanda '{text}' od {chat_id}")
-        override_total = int(m.group(1)) * 1000 if m.group(1) else None
-        try:
-            handle_svi_command(config, chat_id, token, override_total, prefetched=prefetched)
-            handled += 1
-        except Exception as e:
-            logger.error(f"❌ Greška u handle_svi_command: {e}")
-
-    # Potvrdi Telegram-u da su ovi update-ovi obrađeni (da ih ne dobijemo ponovo)
-    if last_update_id is not None:
-        get_telegram_updates(token, offset=last_update_id + 1, timeout=0)
-        logger.info(f"✅ Obrađeno komandi: {handled} (potvrđeno do update_id={last_update_id})")
-
-
 def run_telegram_listener(config):
     """Beskonačna petlja: long-poll Telegram, odgovori na /svi i /svi<N> komande.
     Namenjeno za lokalno pokretanje (Task Scheduler), ne za GitHub Actions."""
@@ -1340,6 +1442,14 @@ def run_telegram_listener(config):
 
                 if chat_id not in allowed_chat_ids:
                     logger.warning(f"⚠️  Ignorišem poruku od nepoznatog chat_id: {chat_id}")
+                    continue
+
+                res = handle_criteria_command(config, text)
+                if res:
+                    logger.info(f"📩 Komanda '{text[:60]}' od {chat_id}")
+                    send_telegram(token, chat_id, res[0])
+                    if res[1] and git('rev-parse', '--abbrev-ref', 'HEAD')[1].strip() == WEB_BRANCH:
+                        git_sync_push([CRITERIA_FILE], 'chore: kriterijumi iz Telegrama')
                     continue
 
                 m = TELEGRAM_CMD_RE.match(text)
@@ -1433,6 +1543,12 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
     config = load_config()
     if all_locations:
         config['all_locations'] = True
+    # Telegram komande: /cena, /m2, /lokacije važe odmah; /svi se odgovara posle skrejpovanja.
+    try:
+        pending_svi = fetch_pending_commands(config)
+    except Exception as e:
+        logger.error(f"❌ Greška pri obradi Telegram komandi: {e}")
+        pending_svi = []
     # Prvi run sa novim seen fajlom je "tih": samo zapamti sve postojeće oglase,
     # inače bi odjednom stigle desetine notifikacija za stare oglase.
     first_run = not seen_file.exists()
@@ -1442,7 +1558,7 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
 
     telegram_token = config.get('telegram_token', '')
     telegram_chat_id = config.get('telegram_chat_id', '')
-    max_ppm2 = int(config.get('max_price_per_m2', 2000))
+    max_ppm2 = config.get('max_price_per_m2', 2000)
     max_total = config.get('max_total_price', None)
     targets = config.get('target_locations', ['Beograd'])
 
@@ -1568,7 +1684,7 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
     # Koristi oglase iz ovog run-a (prefetched) — bez ponovnog skrejpovanja.
     # Greška ovde ne sme da obori ceo run, zato try/except.
     try:
-        handle_pending_commands(config, prefetched=all_listings)
+        answer_svi_commands(config, pending_svi, all_listings)
     except Exception as e:
         logger.error(f"❌ Greška pri obradi Telegram komandi: {e}")
 
@@ -1630,7 +1746,7 @@ if __name__ == '__main__':
                      export_file=WEB_HALO_FILE if on_branch else None,
                      dup_check_files=(WEB_LISTINGS_FILE, WEB_HALO_FILE))
                 if on_branch:
-                    git_sync_push([WEB_HALO_FILE], 'chore: Halo oglasi za web')
+                    git_sync_push([p for p in (WEB_HALO_FILE, CRITERIA_FILE) if p.exists()], 'chore: Halo oglasi za web')
         except Exception:
             logger.exception("❌ Lokalni run pao")
             sys.exit(1)
@@ -1657,7 +1773,7 @@ if __name__ == '__main__':
 
     if '--debug' in sys.argv:
         config = load_config()
-        max_ppm2 = int(config.get('max_price_per_m2', 1500))
+        max_ppm2 = config.get('max_price_per_m2', 1500)
         max_total = config.get('max_total_price')
         targets = config.get('target_locations', ['Novi Beograd', 'Zemun', 'Ledine', 'Bezanija'])
         all_listings = run_scrapers_collect(config, SCRAPERS_ALL)

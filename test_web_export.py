@@ -76,3 +76,26 @@ def test_cityexpert_url():
     ad = {'propId': 78117, 'structure': '2.0', 'street': 'Ljube Tadića', 'municipality': 'Zvezdara'}
     assert scraper.cityexpert_url(ad, {}).endswith('/78117/dvosoban-stan-ljube-tadica-zvezdara')
     assert scraper.cityexpert_url(ad, {'78117': 'https://x/y'}) == 'https://x/y'
+
+
+def test_criteria_commands(tmp_path, monkeypatch):
+    import scraper
+    monkeypatch.setattr(scraper, 'CRITERIA_FILE', tmp_path / 'k.json')
+    cfg = {'max_total_price': 250000, 'max_price_per_m2': 2000, 'target_locations': ['Zemun', 'Novi Beograd']}
+    h = scraper.handle_criteria_command
+    assert h(cfg, 'zdravo') is None
+    assert h(cfg, '/svi100') is None
+    r, changed = h(cfg, '/cena 150000'); assert changed and cfg['max_total_price'] == 150000 and '150.000 €' in r
+    h(cfg, '/cena 120.000'); assert cfg['max_total_price'] == 120000
+    h(cfg, '/cena 90'); assert cfg['max_total_price'] == 90000
+    h(cfg, '/cena bez'); assert cfg['max_total_price'] is None
+    assert h(cfg, '/cena abc')[1] is False
+    h(cfg, '/m2 1800'); assert cfg['max_price_per_m2'] == 1800
+    h(cfg, '/lokacije +Vračar, -Zemun'); assert cfg['target_locations'] == ['Novi Beograd', 'Vračar']
+    h(cfg, '/lokacije sve'); assert cfg['target_locations'] == ['*']
+    assert scraper.is_target_location('Bilo gde', cfg['target_locations'])
+    h(cfg, '/lokacije Zemun, Stari Grad'); assert cfg['target_locations'] == ['Zemun', 'Stari Grad']
+    assert h(cfg, '/kriterijumi')[1] is False
+    import json
+    saved = json.load(open(tmp_path / 'k.json'))
+    assert saved == {'max_total_price': None, 'max_price_per_m2': 1800, 'target_locations': ['Zemun', 'Stari Grad']}

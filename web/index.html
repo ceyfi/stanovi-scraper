@@ -239,8 +239,11 @@ loadData().then((d) => {
   $('source').insertAdjacentHTML('beforeend', sources.map((s) => `<option>${esc(s)}</option>`).join(''));
   if (saved.source && sources.includes(saved.source)) $('source').value = saved.source;
   const m = d.meta;
-  $('sub').textContent = `${all.length} oglasa · Telegram kriterijumi: do ${fmt(m.max_price_per_m2)} €/m²` +
-    (m.max_total_price ? `, do ${fmt(m.max_total_price)} €` : '') + ` · ${(m.locations || []).join(', ')}`;
+  const locs = m.locations || [];
+  const crit = [m.max_price_per_m2 ? `do ${fmt(m.max_price_per_m2)} €/m²` : '',
+    m.max_total_price ? `do ${fmt(m.max_total_price)} €` : '',
+    !locs.length || locs.includes('*') ? 'ceo Beograd' : locs.join(', ')].filter(Boolean).join(' · ');
+  $('sub').textContent = `${all.length} oglasa · Telegram kriterijumi: ${crit} (menjaj u Telegramu: /pomoc)`;
   showUpdated(d.updated, d.updatedHalo);
   renderLocs();
   render(true);

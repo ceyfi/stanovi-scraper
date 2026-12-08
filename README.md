@@ -11,8 +11,12 @@ i prikazuje sve oglase na sajtu: https://stanovi-beograd.vercel.app
 | Windows računar (svaki sat) | Halo Oglasi (blokira servere) | `podesi_automatski.bat` → `scraper.py --local` |
 | Vercel | sajt iz foldera `web/` | sam se objavi na svaki push na granu |
 
-Oba izvora šalju Telegram poruke za oglase koji prolaze kriterijume iz
-`config.json` (lokacije, max €/m², max cena) i 📉 poruke kad oglasu padne cena.
+Oba izvora šalju Telegram poruke za oglase koji prolaze kriterijume i 📉 poruke
+kad oglasu padne cena. Kriterijumi se menjaju u Telegramu: `/cena 150000`,
+`/m2 2000`, `/lokacije Zemun, Vračar` (ili `+X`, `-X`, `sve`), `/kriterijumi`, `/pomoc`.
+Čuvaju se u `kriterijumi.json` (ima prednost nad `config.json`). Odgovor stiže
+odmah ako na računaru radi `start_telegram_listener.bat`, inače na sledećem
+cloud runu (najviše 2 sata).
 
 ## Sajt
 
