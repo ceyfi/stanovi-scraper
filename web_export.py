@@ -178,6 +178,9 @@ def update_stats_history(path, items, now=None):
     day = datetime.fromtimestamp(now or time.time(), tz=timezone.utc).strftime('%Y-%m-%d')
     days[day] = {d: {'median': round(statistics.median(v)), 'count': len(v)}
                  for d, v in sorted(by.items()) if len(v) >= 3}
+    allv = [x for v in by.values() for x in v]
+    if allv:
+        days[day]['Beograd'] = {'median': round(statistics.median(allv)), 'count': len(allv)}
     # čuvaj poslednjih 365 dana
     days = dict(sorted(days.items())[-365:])
     with open(path, 'w', encoding='utf-8') as f:

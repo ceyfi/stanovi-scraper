@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistika · Stanovi Beograd</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  main.stats { max-width: 860px; margin: 0 auto; padding: 16px 16px 80px; display: grid; gap: 16px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .panel h2 { font-size: 16px; margin: 0 0 4px; }
+  .panel .note { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .tile .k { font-size: 12px; color: var(--muted); }
+  .tile .v { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+  .tile .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .bars { display: grid; gap: 2px; }
+  .bar-row { display: grid; grid-template-columns: 118px 1fr 64px; align-items: center; gap: 10px;
+    padding: 6px 4px; border-radius: 8px; cursor: pointer; background: none; border: 0; color: inherit;
+    font: inherit; text-align: left; width: 100%; }
+  .bar-row:hover, .bar-row:focus-visible { background: var(--chip); outline: none; }
+  .bar-row[aria-pressed="true"] { background: var(--accent-soft); }
+  .bar-row .lbl { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-row .track { height: 10px; position: relative; }
+  .bar-row .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 0 4px 4px 0; }
+  .bar-row .val { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+  .bar-row .avgline { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--muted); opacity: .6; }
+
+  .tip { position: fixed; z-index: 20; pointer-events: none; background: var(--text); color: var(--bg);
+    font-size: 12px; line-height: 1.4; padding: 6px 9px; border-radius: 8px; white-space: nowrap; display: none; }
+
+  .trend-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  #trend { width: 100%; height: 220px; display: block; }
+  #trend text { fill: var(--muted); font-size: 11px; }
+  #trend .grid { stroke: var(--grid); stroke-width: 1; }
+  #trend .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  #trend .dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+  #trend .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  .empty { color: var(--muted); font-size: 13px; padding: 30px 0; text-align: center; }
+
+  table.data { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  table.data th, table.data td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+  table.data th:first-child, table.data td:first-child { text-align: left; }
+  table.data th { color: var(--muted); font-weight: 600; }
+  details.tbl summary { cursor: pointer; color: var(--accent); font-size: 13px; margin-top: 12px; }
+  @media (max-width: 480px) { .bar-row { grid-template-columns: 96px 1fr 56px; gap: 8px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Statistika</h1>
+    <div class="sub" id="sub">Učitavam…</div>
+  </div>
+  <nav><a href="./">Oglasi</a><a href="stats.html" aria-current="page">Statistika</a></nav>
+</header>
+
+<main class="stats">
+  <div class="tiles" id="tiles"></div>
+
+  <section class="panel">
+    <h2>Medijana cene po m² po opštini</h2>
+    <p class="note">Trenutni oglasi, bez sumnjivih cena i duplikata. Linija = medijana za ceo Beograd. Dodirni opštinu za trend.</p>
+    <div class="bars" id="bars"></div>
+    <details class="tbl"><summary>Prikaži kao tabelu</summary>
+      <table class="data" id="tbl"><thead><tr><th>Opština</th><th>€/m²</th><th>Oglasa</th><th>vs. Beograd</th></tr></thead><tbody></tbody></table>
+    </details>
+  </section>
+
+  <section class="panel">
+    <div class="trend-head">
+      <h2 style="margin:0">Trend medijane €/m²</h2>
+      <select id="tdist" aria-label="Opština"></select>
+    </div>
+    <p class="note" id="tnote">Jedna tačka dnevno, beleži se od 8. 12. 2026.</p>
+    <svg id="trend" role="img" aria-label="Trend medijane cene po m²"></svg>
+  </section>
+</main>
+
+<div class="tip" id="tip"></div>
+<div class="updated" id="updated" hidden><span class="dot"></span>Oglasi i cene ažurirani <b id="updAt"></b> <span id="updAgo"></span></div>
+
+<script src="common.js"></script>
+<script>
+const tip = $('tip');
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + 'px';
+  tip.style.top = Math.max(8, y - h - 12) + 'px';
+}
+function hideTip() { tip.style.display = 'none'; }
+
+let history = { days: {} };
+let current = 'Beograd';
+
+(async () => {
+  const [data, hist] = await Promise.all([loadData(), getJson('stats.json').catch(() => null)]);
+  if (hist) history = hist;
+  showUpdated(data.updated, data.updatedHalo);
+
+  const ok = data.listings.filter((l) => !l.suspicious && l.price_per_m2);
+  const cityMed = median(ok.map((l) => l.price_per_m2));
+  const meds = Object.entries(data.medians).sort((a, b) => b[1].median - a[1].median);
+  $('sub').textContent = `${fmt(data.listings.length)} jedinstvenih oglasa · ${meds.length} opština sa bar 3 oglasa`;
+
+  // Pločice
+  const cheapest = meds[meds.length - 1], dearest = meds[0];
+  const prices = ok.map((l) => l.price).filter(Boolean);
+  $('tiles').innerHTML = [
+    ['Medijana Beograd', fmt(cityMed) + '<small>€/m²</small>', `${fmt(ok.length)} oglasa`],
+    ['Najskuplja opština', fmt(dearest[1].median) + '<small>€/m²</small>', esc(dearest[0])],
+    ['Najjeftinija opština', fmt(cheapest[1].median) + '<small>€/m²</small>', esc(cheapest[0])],
+    ['Medijana ukupne cene', fmt(median(prices)) + '<small>€</small>', 'po stanu'],
+  ].map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+
+  // Bar chart
+  const max = dearest[1].median * 1.04;
+  const avgPos = cityMed / max * 100;
+  $('bars').innerHTML = meds.map(([d, m]) => `
+    <button class="bar-row" data-d="${esc(d)}" data-m="${m.median}" data-c="${m.count}" aria-pressed="false">
+      <span class="lbl">${esc(d)}</span>
+      <span class="track"><span class="fill" style="width:${(m.median / max * 100).toFixed(1)}%"></span><span class="avgline" style="left:${avgPos.toFixed(1)}%"></span></span>
+      <span class="val">${fmt(m.median)}</span>
+    </button>`).join('');
+  document.querySelectorAll('.bar-row').forEach((r) => {
+    const tipHtml = () => {
+      const pct = Math.round((r.dataset.m - cityMed) / cityMed * 100);
+      return `<b>${esc(r.dataset.d)}</b><br>${fmt(+r.dataset.m)} €/m² · ${r.dataset.c} oglasa<br>${pct >= 0 ? '+' : ''}${pct}% vs. Beograd`;
+    };
+    r.addEventListener('mousemove', (e) => showTip(tipHtml(), e.clientX, e.clientY));
+    r.addEventListener('mouseleave', hideTip);
+    r.addEventListener('click', () => { $('tdist').value = r.dataset.d; selectDistrict(r.dataset.d); });
+  });
+
+  $('tbl').querySelector('tbody').innerHTML = meds.map(([d, m]) => {
+    const pct = Math.round((m.median - cityMed) / cityMed * 100);
+    return `<tr><td>${esc(d)}</td><td>${fmt(m.median)}</td><td>${m.count}</td><td>${pct >= 0 ? '+' : ''}${pct}%</td></tr>`;
+  }).join('');
+
+  // Trend
+  const names = new Set();
+  Object.values(history.days).forEach((day) => Object.keys(day).forEach((n) => names.add(n)));
+  const opts = ['Beograd', ...[...names].filter((n) => n !== 'Beograd').sort((a, b) => a.localeCompare(b, 'sr'))];
+  $('tdist').innerHTML = opts.map((n) => `<option>${esc(n)}</option>`).join('');
+  $('tdist').addEventListener('change', (e) => selectDistrict(e.target.value));
+  selectDistrict('Beograd');
+  addEventListener('resize', () => drawTrend());
+})().catch((e) => { $('sub').textContent = 'Greška pri učitavanju: ' + e.message; });
+
+function selectDistrict(d) {
+  current = d;
+  document.querySelectorAll('.bar-row').forEach((r) => r.setAttribute('aria-pressed', String(r.dataset.d === d)));
+  drawTrend();
+}
+
+function drawTrend() {
+  const svg = $('trend');
+  const pts = Object.keys(history.days).sort()
+    .map((day) => ({ day, v: (history.days[day][current] || {}).median, n: (history.days[day][current] || {}).count }))
+    .filter((p) => p.v);
+  const W = svg.clientWidth || 600, H = 220, L = 48, R = 12, T = 12, B = 26;
+  if (pts.length < 2) {
+    svg.innerHTML = '';
+    svg.style.height = '0';
+    $('tnote').textContent = pts.length
+      ? `Za sada samo jedan dan podataka (${fmtDay(pts[0].day)}: ${fmt(pts[0].v)} €/m²). Trend se pojavljuje od sutra, jedna tačka dnevno.`
+      : 'Nema dovoljno podataka za ovu opštinu (treba bar 3 oglasa dnevno).';
+    return;
+  }
+  svg.style.height = H + 'px';
+  $('tnote').textContent = `Jedna tačka dnevno · ${pts.length} dana`;
+  let lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v));
+  const pad = Math.max(50, (hi - lo) * 0.15); lo -= pad; hi += pad;
+  const x = (i) => L + (W - L - R) * (pts.length === 1 ? 0.5 : i / (pts.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const r50 = (v) => Math.round(v / 50) * 50;
+  const ticks = [...new Set([r50(lo + pad), r50((lo + hi) / 2), r50(hi - pad)])];
+  const step = Math.ceil(pts.length / 6);
+  let s = ticks.map((t) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${fmt(t)}</text>`).join('');
+  s += pts.map((p, i) => ((i % step === 0 && pts.length - 1 - i >= step / 2 + 0.5) || i === pts.length - 1) ? `<text x="${x(i)}" y="${H - 8}" text-anchor="${i === pts.length - 1 ? 'end' : 'middle'}">${fmtDay(p.day)}</text>` : '').join('');
+  s += `<path class="line" d="${pts.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p.v).toFixed(1)).join('')}"/>`;
+  s += `<circle class="dot" cx="${x(pts.length - 1)}" cy="${y(pts[pts.length - 1].v)}" r="4"/>`;
+  s += `<line class="cross" id="cross" y1="${T}" y2="${H - B}" style="display:none"/><circle class="dot" id="hdot" r="4" style="display:none"/>`;
+  s += `<rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="hit"/>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  const hit = svg.querySelector('#hit'), cross = svg.querySelector('#cross'), hdot = svg.querySelector('#hdot');
+  const move = (e) => {
+    const r = svg.getBoundingClientRect();
+    const px = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round((px - L) / (W - L - R) * (pts.length - 1))));
+    const p = pts[i];
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.style.display = '';
+    hdot.setAttribute('cx', x(i)); hdot.setAttribute('cy', y(p.v)); hdot.style.display = '';
+    showTip(`<b>${fmtDay(p.day)}</b> · ${esc(current)}<br>${fmt(p.v)} €/m² · ${p.n} oglasa`, r.left + x(i), r.top + y(p.v));
+  };
+  hit.addEventListener('mousemove', move); hit.addEventListener('touchstart', move, { passive: true });
+  hit.addEventListener('mouseleave', () => { cross.style.display = 'none'; hdot.style.display = 'none'; hideTip(); });
+}
+function fmtDay(d) { const [, m, dd] = d.split('-'); return `${+dd}. ${+m}.`; }
+</script>
+</body>
+</html>

@@ -4,109 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stanovi Beograd</title>
-<style>
-  :root {
-    --bg: #f4f4f1; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
-    --line: #e3e2dc; --accent: #1f6f5c; --accent-soft: #e2f0ec; --new: #c2410c;
-    --chip: #ebeae4;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #141513; --card: #1e1f1c; --text: #ecebe6; --muted: #9c9b94;
-      --line: #2e2f2b; --accent: #5cc0a4; --accent-soft: #1c332d; --new: #fb923c;
-      --chip: #2a2b27;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; }
-  h1 { margin: 0; font-size: 24px; letter-spacing: -0.01em; }
-  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .controls {
-    position: sticky; top: 0; z-index: 2; background: var(--bg);
-    border-bottom: 1px solid var(--line);
-  }
-  .controls-inner {
-    max-width: 1200px; margin: 0 auto; padding: 10px 16px;
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  }
-  .chip {
-    border: 1px solid transparent; background: var(--chip); color: var(--text);
-    padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer;
-  }
-  .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
-  select, input[type=search] {
-    font: inherit; font-size: 13px; color: var(--text); background: var(--card);
-    border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
-  }
-  input[type=search] { flex: 1 1 160px; min-width: 0; }
-  .count { color: var(--muted); font-size: 13px; margin-left: auto; }
-  main {
-    max-width: 1200px; margin: 0 auto; padding: 16px;
-    display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    overflow: hidden; display: flex; flex-direction: column; text-decoration: none; color: inherit;
-  }
-  .card:hover { border-color: var(--accent); }
-  .ph { position: relative; flex: none; aspect-ratio: 4 / 3; overflow: hidden; background: var(--chip); }
-  .ph img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; }
-  .ph .noimg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
-  .badges { position: absolute; z-index: 2; top: 8px; left: 8px; display: flex; gap: 6px; }
-  .badge { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; }
-  .badge.new { background: var(--new); }
-  .badge.match { background: var(--accent); color: #fff; }
-  .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
-  .price { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
-  .ppm { color: var(--muted); font-size: 13px; font-weight: 500; margin-left: 6px; }
-  .title { font-weight: 600; }
-  .loc { color: var(--muted); font-size: 13px; }
-  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
-  .meta span { font-size: 12px; background: var(--chip); border-radius: 6px; padding: 2px 8px; }
-  details.filters { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
-  details.filters > summary {
-    cursor: pointer; list-style: none; padding: 10px 0 0; font-size: 14px; font-weight: 600; color: var(--accent);
-  }
-  details.filters > summary::-webkit-details-marker { display: none; }
-  .fgrid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); padding: 10px 0 4px; }
-  .fgrid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-  .fgrid input { font: inherit; font-size: 14px; color: var(--text); background: var(--card);
-    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; }
-  .locs { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 10px; }
-  .locs .chip { font-size: 12px; padding: 4px 10px; }
-  .locs .chip small { color: var(--muted); margin-left: 4px; }
-  .reset { background: none; border: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 0 10px; }
-  .updated {
-    position: fixed; right: 16px; bottom: 16px; z-index: 3;
-    background: var(--card); color: var(--text); border: 1px solid var(--line);
-    border-radius: 999px; padding: 8px 14px; font-size: 13px;
-    box-shadow: 0 4px 16px rgba(0,0,0,.12); display: flex; align-items: center; gap: 8px;
-  }
-  .updated .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-  .updated.stale .dot { background: var(--new); }
-  .updated small { color: var(--muted); }
-  main { padding-bottom: 72px; }
-  .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 48px 0; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Stanovi Beograd</h1>
-  <div class="sub" id="sub">Učitavam…</div>
+<header class="top">
+  <div>
+    <h1>Stanovi Beograd</h1>
+    <div class="sub" id="sub">Učitavam…</div>
+  </div>
+  <nav><a href="./" aria-current="page">Oglasi</a><a href="stats.html">Statistika</a></nav>
 </header>
+
 <div class="controls">
   <div class="controls-inner">
-    <button class="chip" id="onlyMatch" aria-pressed="false">Kriterijumi za Telegram</button>
-    <button class="chip" id="onlyNew" aria-pressed="false">Novo (24h)</button>
+    <button class="chip" data-flag="match" aria-pressed="false">Kriterijumi za Telegram</button>
+    <button class="chip" data-flag="fresh" aria-pressed="false">Novo (24h)</button>
+    <button class="chip" data-flag="drop" aria-pressed="false">📉 Pojeftinili</button>
+    <button class="chip" data-flag="cheap" aria-pressed="false">Ispod proseka</button>
+    <button class="chip" data-flag="fav" aria-pressed="false">★ Omiljeni <span id="favCount"></span></button>
+  </div>
+  <div class="controls-inner">
     <select id="source" aria-label="Sajt"><option value="">Svi sajtovi</option></select>
     <select id="sort" aria-label="Sortiranje">
       <option value="new">Najnovije</option>
       <option value="price">Najjeftinije</option>
       <option value="ppm">Najniža cena/m²</option>
+      <option value="vsavg">Najviše ispod proseka</option>
+      <option value="drop">Najveći pad cene</option>
       <option value="area">Najveća kvadratura</option>
     </select>
     <input type="search" id="q" placeholder="Traži lokaciju, ulicu…">
@@ -115,55 +39,75 @@
   <details class="filters" id="filters">
     <summary>⚙ Moji filteri <span id="factive"></span></summary>
     <div class="fgrid">
+      <label>Cena od (€)<input type="number" inputmode="numeric" id="fPriceMin" min="0" step="1000"></label>
       <label>Cena do (€)<input type="number" inputmode="numeric" id="fPriceMax" placeholder="npr. 100000" min="0" step="1000"></label>
-      <label>Cena od (€)<input type="number" inputmode="numeric" id="fPriceMin" placeholder="" min="0" step="1000"></label>
       <label>Kvadratura od (m²)<input type="number" inputmode="numeric" id="fAreaMin" placeholder="npr. 40" min="0"></label>
       <label>Kvadratura do (m²)<input type="number" inputmode="numeric" id="fAreaMax" min="0"></label>
       <label>Cena/m² do (€)<input type="number" inputmode="numeric" id="fPpmMax" placeholder="npr. 2500" min="0" step="100"></label>
       <label>Sobe od<input type="number" inputmode="decimal" id="fRoomsMin" placeholder="npr. 2" min="0" step="0.5"></label>
     </div>
+    <div class="flabel">Opštine</div>
     <div class="locs" id="locs"></div>
+    <div class="checks">
+      <label><input type="checkbox" id="fShowHidden"> Prikaži sakrivene <span id="hidCount"></span></label>
+      <label><input type="checkbox" id="fShowSusp"> Prikaži sumnjive cene</label>
+    </div>
     <button class="reset" id="freset" type="button">Poništi filtere</button>
   </details>
 </div>
-<main id="list"></main>
-<div class="updated" id="updated" hidden><span class="dot"></span><span>Oglasi i cene ažurirani <b id="updAt"></b> <small id="updAgo"></small></span></div>
 
+<main id="list" class="grid"></main>
+<div class="more"><button id="moreBtn" class="chip" hidden>Prikaži još</button></div>
+
+<div class="updated" id="updated" hidden>
+  <span class="dot"></span>
+  <span>Oglasi i cene ažurirani <b id="updAt"></b> <small id="updAgo"></small></span>
+</div>
+
+<script src="common.js"></script>
 <script>
-const $ = (id) => document.getElementById(id);
-const fmt = (n) => n == null ? '' : Math.round(n).toLocaleString('sr-RS');
-const DAY = 86400;
-let data = { listings: [] };
+const PAGE = 48;
 const NUM = ['fPriceMax', 'fPriceMin', 'fAreaMin', 'fAreaMax', 'fPpmMax', 'fRoomsMin'];
+const FLAGS = ['match', 'fresh', 'drop', 'cheap', 'fav'];
 const selLocs = new Set();
-const locKey = (l) => (l.location || '').split(',')[0].trim().toLowerCase();
+const flags = new Set();
+let all = [];      // spojeni i deduplikovani oglasi
+let shown = PAGE;
+let fav = new Set(store.get('stanovi-omiljeni', []));
+let hid = new Set(store.get('stanovi-sakriveni', []));
+
 const num = (id) => { const v = parseFloat($(id).value); return isNaN(v) ? null : v; };
+
 function saveFilters() {
-  try {
-    localStorage.setItem('stanovi-filteri', JSON.stringify({
-      ...Object.fromEntries(NUM.map((id) => [id, $(id).value])), locs: [...selLocs] }));
-  } catch (e) {}
+  store.set('stanovi-filteri', {
+    ...Object.fromEntries(NUM.map((id) => [id, $(id).value])),
+    locs: [...selLocs], flags: [...flags], sort: $('sort').value, source: $('source').value,
+    showHidden: $('fShowHidden').checked, showSusp: $('fShowSusp').checked,
+  });
 }
 function loadFilters() {
-  try {
-    const f = JSON.parse(localStorage.getItem('stanovi-filteri') || '{}');
-    NUM.forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
-    (f.locs || []).forEach((x) => selLocs.add(x));
-  } catch (e) {}
+  const f = store.get('stanovi-filteri', {});
+  NUM.forEach((id) => { if (f[id] != null) $(id).value = f[id]; });
+  (f.locs || []).forEach((x) => selLocs.add(x));
+  (f.flags || []).filter((x) => FLAGS.includes(x)).forEach((x) => flags.add(x));
+  if (f.sort) $('sort').value = f.sort;
+  $('fShowHidden').checked = !!f.showHidden;
+  $('fShowSusp').checked = !!f.showSusp;
+  return f;
 }
 
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-function safeUrl(u) { return /^https:\/\//.test(u || '') ? u : '#'; }
-function ago(ts) {
-  const s = Date.now() / 1000 - ts;
-  if (s < 3600) return 'pre ' + Math.max(1, Math.round(s / 60)) + ' min';
-  if (s < DAY) return 'pre ' + Math.round(s / 3600) + ' h';
-  return 'pre ' + Math.round(s / DAY) + ' d';
-}
-
-function passNum(l) {
+function pass(l, now) {
+  if (!$('fShowHidden').checked && hid.has(l.id)) return false;
+  if (!$('fShowSusp').checked && l.suspicious) return false;
+  if (flags.has('match') && !l.match) return false;
+  if (flags.has('fresh') && now - l.first_seen >= DAY) return false;
+  if (flags.has('drop') && !l.drop) return false;
+  if (flags.has('cheap') && !(l.vsavg <= -10)) return false;
+  if (flags.has('fav') && !fav.has(l.id)) return false;
+  const src = $('source').value;
+  if (src && l.source !== src && !(l.also || []).some((a) => a.source === src)) return false;
+  const q = $('q').value.trim().toLowerCase();
+  if (q && !(l.title + ' ' + l.location + ' ' + l.district).toLowerCase().includes(q)) return false;
   const pMax = num('fPriceMax'), pMin = num('fPriceMin'), aMin = num('fAreaMin'),
         aMax = num('fAreaMax'), ppm = num('fPpmMax'), rMin = num('fRoomsMin');
   if ((pMax || pMin) && !l.price) return false;
@@ -172,116 +116,135 @@ function passNum(l) {
   if (aMin && !(l.area >= aMin)) return false;
   if (aMax && !(l.area <= aMax)) return false;
   if (ppm && !(l.price_per_m2 && l.price_per_m2 <= ppm)) return false;
-  if (rMin && !(parseFloat(l.rooms) >= rMin)) return false;
-  if (selLocs.size && !selLocs.has(locKey(l))) return false;
+  if (rMin && !(l.rooms_n >= rMin)) return false;
+  if (selLocs.size && !selLocs.has(l.district)) return false;
   return true;
+}
+
+const SORTS = {
+  new: (l) => -l.first_seen,
+  price: (l) => l.price ?? 1e12,
+  ppm: (l) => l.price_per_m2 ?? 1e12,
+  vsavg: (l) => l.vsavg ?? 1e6,
+  drop: (l) => -(l.drop ? l.drop.amount : 0),
+  area: (l) => -(l.area ?? 0),
+};
+
+function card(l, now) {
+  const isNew = now - l.first_seen < DAY;
+  const isFav = fav.has(l.id), isHid = hid.has(l.id);
+  const rooms = l.rooms_n ? (l.rooms_n % 1 ? String(l.rooms_n).replace('.', ',') : l.rooms_n) + ' sob.' : '';
+  const vs = l.vsavg != null && Math.abs(l.vsavg) >= 5
+    ? `<span class="vs ${l.vsavg < 0 ? 'good' : ''}" title="Medijana za ${esc(l.district)}: ${fmt(l.avg)} €/m²">${l.vsavg < 0 ? '▼' : '▲'} ${Math.abs(l.vsavg)}% ${l.vsavg < 0 ? 'ispod' : 'iznad'} proseka</span>` : '';
+  const hist = (l.price_history || []).length > 1
+    ? `<details class="hist"><summary>Istorija cene (${l.price_history.length})</summary><ul>${
+        l.price_history.slice().reverse().map(([t, p]) => `<li><span>${dateStr(t)}</span><b>${fmt(p)} €</b></li>`).join('')
+      }</ul></details>` : '';
+  const also = (l.also || []).length
+    ? `<div class="also">Takođe na: ${l.also.map((a) => `<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener">${esc(a.source)}</a>`).join(', ')}</div>` : '';
+  return `<article class="card${isHid ? ' is-hidden' : ''}" data-id="${esc(l.id)}">
+    <a class="ph" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">
+      ${l.image ? `<img src="${esc(safeUrl(l.image))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+      <span class="noimg">bez slike</span>
+      <span class="badges">
+        ${l.drop ? `<span class="badge drop">📉 −${fmt(l.drop.amount)} €</span>` : ''}
+        ${isNew ? '<span class="badge new">NOVO</span>' : ''}
+        ${l.match ? '<span class="badge match">✓ kriterijumi</span>' : ''}
+        ${l.suspicious ? '<span class="badge warn">⚠ proveri cenu</span>' : ''}
+      </span>
+    </a>
+    <div class="acts">
+      <button type="button" data-act="fav" aria-pressed="${isFav}" title="${isFav ? 'Ukloni iz omiljenih' : 'Dodaj u omiljene'}">${isFav ? '★' : '☆'}</button>
+      <button type="button" data-act="hide" aria-pressed="${isHid}" title="${isHid ? 'Vrati oglas' : 'Sakrij oglas'}">${isHid ? '↺' : '✕'}</button>
+    </div>
+    <div class="body">
+      <div class="price">${l.price ? fmt(l.price) + ' €' : 'Cena na upit'}
+        ${l.drop ? `<s class="old">${fmt(l.drop.from)} €</s>` : ''}
+        ${l.price_per_m2 ? `<span class="ppm">${fmt(l.price_per_m2)} €/m²</span>` : ''}</div>
+      ${vs}
+      <a class="title" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">${esc(l.title)}</a>
+      <div class="loc">📍 ${esc(l.location)}</div>
+      ${also}
+      <div class="meta">
+        ${l.area ? `<span>${fmt(l.area)} m²</span>` : ''}
+        ${rooms ? `<span>${rooms}</span>` : ''}
+        <span>${esc(l.source)}</span>
+        <span>${ago(l.first_seen)}</span>
+      </div>
+      ${hist}
+    </div>
+  </article>`;
+}
+
+function render(resetPage) {
+  if (resetPage) shown = PAGE;
+  const now = Date.now() / 1000;
+  const nActive = NUM.filter((id) => $(id).value !== '').length + (selLocs.size ? 1 : 0);
+  $('factive').textContent = nActive ? `(${nActive} aktivno)` : '';
+  $('favCount').textContent = fav.size ? `(${fav.size})` : '';
+  $('hidCount').textContent = hid.size ? `(${hid.size})` : '';
+  document.querySelectorAll('[data-flag]').forEach((b) => b.setAttribute('aria-pressed', flags.has(b.dataset.flag)));
+  const key = SORTS[$('sort').value] || SORTS.new;
+  const items = all.filter((l) => pass(l, now)).sort((a, b) => key(a) - key(b));
+  $('count').textContent = items.length + ' oglasa';
+  $('list').innerHTML = items.length
+    ? items.slice(0, shown).map((l) => card(l, now)).join('')
+    : '<div class="empty">Nema oglasa za ovaj izbor.</div>';
+  $('moreBtn').hidden = items.length <= shown;
+  $('moreBtn').textContent = `Prikaži još (${items.length - shown})`;
 }
 
 function renderLocs() {
   const counts = {};
-  const names = {};
-  for (const l of data.listings) {
-    const k = locKey(l); if (!k) continue;
-    counts[k] = (counts[k] || 0) + 1;
-    if (!names[k]) names[k] = (l.location || '').split(',')[0].trim();
-  }
-  const keys = Object.keys(counts).filter((k) => counts[k] >= 3 || selLocs.has(k)).sort((a, b) => counts[b] - counts[a]);
+  all.forEach((l) => { counts[l.district] = (counts[l.district] || 0) + 1; });
+  const keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
   $('locs').innerHTML = keys.map((k) =>
-    `<button class="chip" type="button" data-loc="${esc(k)}" aria-pressed="${selLocs.has(k)}">${esc(names[k])}<small>${counts[k]}</small></button>`).join('');
+    `<button class="chip" type="button" data-loc="${esc(k)}" aria-pressed="${selLocs.has(k)}">${esc(k)}<small>${counts[k]}</small></button>`).join('');
 }
 
-function render() {
-  const nActive = NUM.filter((id) => $(id).value !== '').length + (selLocs.size ? 1 : 0);
-  $('factive').textContent = nActive ? `(${nActive} aktivno)` : '';
-  const now = Date.now() / 1000;
-  const onlyMatch = $('onlyMatch').getAttribute('aria-pressed') === 'true';
-  const onlyNew = $('onlyNew').getAttribute('aria-pressed') === 'true';
-  const src = $('source').value;
-  const q = $('q').value.trim().toLowerCase();
-  let items = data.listings.filter((l) =>
-    (!onlyMatch || l.match) &&
-    (!onlyNew || now - l.first_seen < DAY) &&
-    (!src || l.source === src) &&
-    (!q || (l.title + ' ' + l.location).toLowerCase().includes(q)) &&
-    passNum(l));
-  const key = { new: (l) => -l.first_seen, price: (l) => l.price ?? 1e12,
-                ppm: (l) => l.price_per_m2 ?? 1e12, area: (l) => -(l.area ?? 0) }[$('sort').value];
-  items.sort((a, b) => key(a) - key(b));
-  $('count').textContent = items.length + ' oglasa';
-  $('list').innerHTML = items.length ? items.map((l) => {
-    const isNew = now - l.first_seen < DAY;
-    const rooms = l.rooms ? parseFloat(l.rooms) : null;
-    return `<a class="card" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">
-      <div class="ph">
-        ${l.image ? `<img src="${esc(safeUrl(l.image))}" alt="" loading="lazy" referrerpolicy="no-referrer"
-            onerror="this.remove()">` : ''}
-        <div class="noimg">bez slike</div>
-        <div class="badges">
-          ${isNew ? '<span class="badge new">NOVO</span>' : ''}
-          ${l.match ? '<span class="badge match">✓ kriterijumi</span>' : ''}
-        </div>
-      </div>
-      <div class="body">
-        <div class="price">${l.price ? fmt(l.price) + ' €' : 'Cena na upit'}${l.price_per_m2 ? `<span class="ppm">${fmt(l.price_per_m2)} €/m²</span>` : ''}</div>
-        <div class="title">${esc(l.title)}</div>
-        <div class="loc">📍 ${esc(l.location)}</div>
-        <div class="meta">
-          ${l.area ? `<span>${fmt(l.area)} m²</span>` : ''}
-          ${rooms ? `<span>${rooms % 1 ? rooms : rooms.toFixed(0)} sob.</span>` : ''}
-          <span>${esc(l.source)}</span>
-          <span>${ago(l.first_seen)}</span>
-        </div>
-      </div>
-    </a>`;
-  }).join('') : '<div class="empty">Nema oglasa za ovaj izbor.</div>';
-}
-
-for (const id of ['onlyMatch', 'onlyNew']) {
-  $(id).addEventListener('click', (e) => {
-    const b = e.currentTarget;
-    b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
-    render();
-  });
-}
-for (const id of ['source', 'sort']) $(id).addEventListener('change', render);
-$('q').addEventListener('input', render);
-NUM.forEach((id) => $(id).addEventListener('input', () => { saveFilters(); render(); }));
+// ---- događaji
+document.querySelectorAll('[data-flag]').forEach((b) => b.addEventListener('click', () => {
+  const f = b.dataset.flag; flags.has(f) ? flags.delete(f) : flags.add(f);
+  saveFilters(); render(true);
+}));
+['source', 'sort', 'fShowHidden', 'fShowSusp'].forEach((id) => $(id).addEventListener('change', () => { saveFilters(); render(true); }));
+$('q').addEventListener('input', () => render(true));
+NUM.forEach((id) => $(id).addEventListener('input', () => { saveFilters(); render(true); }));
 $('locs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-loc]'); if (!b) return;
-  const k = b.dataset.loc;
-  selLocs.has(k) ? selLocs.delete(k) : selLocs.add(k);
-  b.setAttribute('aria-pressed', selLocs.has(k));
-  saveFilters(); render();
+  const k = b.dataset.loc; selLocs.has(k) ? selLocs.delete(k) : selLocs.add(k);
+  b.setAttribute('aria-pressed', selLocs.has(k)); saveFilters(); render(true);
 });
 $('freset').addEventListener('click', () => {
   NUM.forEach((id) => { $(id).value = ''; }); selLocs.clear();
-  saveFilters(); renderLocs(); render();
+  $('fShowHidden').checked = false; $('fShowSusp').checked = false;
+  saveFilters(); renderLocs(); render(true);
 });
-loadFilters();
-if (NUM.some((id) => $(id).value !== '') || selLocs.size) $('filters').open = true;
+$('moreBtn').addEventListener('click', () => { shown += PAGE; render(false); });
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const id = b.closest('[data-id]').dataset.id;
+  const set = b.dataset.act === 'fav' ? fav : hid;
+  set.has(id) ? set.delete(id) : set.add(id);
+  store.set('stanovi-omiljeni', [...fav]); store.set('stanovi-sakriveni', [...hid]);
+  render(false);
+});
 
-fetch('listings.json', { cache: 'no-store' })
-  .then((r) => r.json())
-  .then((d) => {
-    data = d;
-    const sources = [...new Set(d.listings.map((l) => l.source))].sort();
-    $('source').insertAdjacentHTML('beforeend', sources.map((s) => `<option>${esc(s)}</option>`).join(''));
-    const upd = new Date(d.updated * 1000).toLocaleString('sr-RS', { dateStyle: 'short', timeStyle: 'short' });
-    const tick = () => {
-      $('updAt').textContent = new Date(d.updated * 1000).toLocaleString('sr-RS',
-        { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
-      $('updAgo').textContent = '(' + ago(d.updated) + ')';
-      // Run je svaka 2 sata; posle 3 sata bez osvežavanja tačka postaje narandžasta
-      $('updated').classList.toggle('stale', Date.now() / 1000 - d.updated > 3 * 3600);
-    };
-    tick(); setInterval(tick, 60000);
-    $('updated').hidden = false;
-    $('sub').textContent = `Ažurirano ${upd} · Telegram kriterijumi: do ${fmt(d.max_price_per_m2)} €/m²` +
-      (d.max_total_price ? `, do ${fmt(d.max_total_price)} €` : '') + ` · ${d.locations.join(', ')}`;
-    renderLocs();
-    render();
-  })
-  .catch(() => { $('sub').textContent = 'Ne mogu da učitam oglase (listings.json).'; });
+// ---- učitavanje
+const saved = loadFilters();
+if (NUM.some((id) => $(id).value !== '') || selLocs.size) $('filters').open = true;
+loadData().then((d) => {
+  all = d.listings;
+  const sources = [...new Set(all.flatMap((l) => [l.source, ...(l.also || []).map((a) => a.source)]))].sort();
+  $('source').insertAdjacentHTML('beforeend', sources.map((s) => `<option>${esc(s)}</option>`).join(''));
+  if (saved.source && sources.includes(saved.source)) $('source').value = saved.source;
+  const m = d.meta;
+  $('sub').textContent = `${all.length} oglasa · Telegram kriterijumi: do ${fmt(m.max_price_per_m2)} €/m²` +
+    (m.max_total_price ? `, do ${fmt(m.max_total_price)} €` : '') + ` · ${(m.locations || []).join(', ')}`;
+  showUpdated(d.updated, d.updatedHalo);
+  renderLocs();
+  render(true);
+}).catch((e) => { $('sub').textContent = 'Ne mogu da učitam oglase.'; console.error(e); });
 </script>
 </body>
 </html>
