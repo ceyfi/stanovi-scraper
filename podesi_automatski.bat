@@ -49,6 +49,19 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
+REM Telegram komande (/cena, /lokacije, /svi...) - listener u pozadini, bez prozora.
+REM Pokrece se sam pri svakom paljenju racunara (Startup folder).
+set "STARTUP=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup"
+> "%STARTUP%\Stanovi Telegram.cmd" (
+    echo @echo off
+    echo cd /d "%~dp0"
+    echo start "" "%PYW%" "%~dp0scraper.py" --listen
+)
+REM Ugasi stari listener (ako radi) i pokreni novi odmah
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*scraper.py*--listen*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
+start "" "%PYW%" "%~dp0scraper.py" --listen
+echo Telegram komande rade u pozadini (pali se sam sa racunarom).
+
 echo.
 echo Pokrecem prvi run odmah...
 schtasks /run /tn "Stanovi scraper"
@@ -56,6 +69,6 @@ echo.
 echo GOTOVO. Svakog sata: Halo oglasi na Telegram + na sajt
 echo   https://stanovi-beograd.vercel.app
 echo Ostale sajtove (4zida, City Expert, Nekretnine) radi cloud.
-echo Log:     %~dp0scraper_log.txt
+echo Log:     %~dp0scraper_log.txt  i  listener_log.txt
 echo Ukloni:  ukloni_automatski.bat
 pause

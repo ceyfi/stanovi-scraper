@@ -1333,6 +1333,8 @@ def get_telegram_updates(token, offset=None, timeout=30):
                          proxies=NO_PROXIES)
         if r.status_code == 409:
             logger.info("ℹ️  getUpdates 409 — druga instanca (lokalni listener) već sluša, preskačem.")
+            if timeout:
+                time.sleep(30)  # listener: ne vrti se u krug dok druga instanca sluša
             return []
         r.raise_for_status()
         return r.json().get('result', [])
@@ -1767,6 +1769,11 @@ if __name__ == '__main__':
         sys.exit(0)
 
     if '--listen' in sys.argv:
+        # Lokalno radi u pozadini (pythonw, bez prozora) — log ide u fajl.
+        from logging.handlers import RotatingFileHandler
+        fh = RotatingFileHandler(BASE_DIR / 'listener_log.txt', maxBytes=500_000, backupCount=1, encoding='utf-8')
+        fh.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+        logging.getLogger().addHandler(fh)
         config = load_config()
         run_telegram_listener(config)
         sys.exit(0)

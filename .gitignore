@@ -5,3 +5,4 @@ __pycache__/
 seen_local.json
 scraper_log.txt
 provera_rezultat.txt
+listener_log.txt
