@@ -3,18 +3,26 @@
 Kratak pregled za novu Claude Code sesiju. Pročitaj ovo umesto cele istorije.
 
 ## Šta radi
-- `scraper.py` skuplja oglase za prodaju stanova u Beogradu sa 4zida.rs, City Expert
-  i Nekretnine.rs, šalje nove oglase koji prolaze kriterijume na Telegram i
-  upisuje sve oglase za web stranicu.
-- Halo Oglasi blokira serverske IP adrese (403) — radi samo lokalno na Windows
-  računaru (`--local`, Task Scheduler, `podesi_automatski.bat`).
+- `scraper.py --cloud` skuplja oglase (ceo Beograd) sa 4zida.rs, City Expert
+  i Nekretnine.rs, šalje na Telegram nove oglase koji prolaze kriterijume
+  i oglase koji su pojeftinili (📉), i upisuje sve u `web/listings.json`
+  + dnevnu statistiku u `web/stats.json`.
+- Halo Oglasi blokira serverske IP adrese (403) — radi samo na Windows
+  računaru: `scraper.py --local` (Task Scheduler preko `podesi_automatski.bat`)
+  skuplja samo Halo, šalje Telegram i pushuje `web/listings_halo.json`.
+  `--local-all` = stari režim (svi sajtovi, bez sajta).
+- `web_export.py` — normalizacija (opština, broj soba, sumnjive cene),
+  istorija cena (`price_history`), pad cene, `dup_key` za isti stan na više sajtova.
+  Testovi: `python -m pytest -q`.
 
 ## Grana i fajlovi
 - Radna grana: `claude/twitter-access-messaging-anytjb` (Vercel production grana).
 - `run_cloud.sh` — povuče granu, pokrene `python scraper.py --cloud`, commituje
-  `seen_cloud.json` i `web/listings.json` i pushuje na granu (4 pokušaja).
+  `seen_cloud.json`, `web/listings.json` i `web/stats.json` i pushuje na granu (4 pokušaja).
 - `seen_cloud.json` — ID-jevi već viđenih oglasa (ne briši, inače stižu duplikati).
-- `web/` — statična stranica (index.html + listings.json), Vercel projekat
+- `web/` — statična stranica: `index.html` (oglasi, filteri, omiljeni/sakriveni u
+  localStorage), `stats.html` (medijana €/m² po opštini + trend), zajednički
+  `common.js` (spaja cloud + Halo, duplikati, medijane) i `style.css`. Vercel projekat
   `stanovi-beograd` → https://stanovi-beograd.vercel.app (objavljuje se sama na svaki push).
 - `config.json` — Telegram kriterijumi: lokacije, max €/m², max cena.
 
