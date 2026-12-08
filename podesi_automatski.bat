@@ -52,10 +52,10 @@ if %errorlevel% neq 0 (
 REM Telegram komande (/cena, /lokacije, /svi...) - listener u pozadini, bez prozora.
 REM Pokrece se sam pri svakom paljenju racunara (Startup folder).
 set "STARTUP=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup"
-> "%STARTUP%\Stanovi Telegram.cmd" (
-    echo @echo off
-    echo cd /d "%~dp0"
-    echo start "" "%PYW%" "%~dp0scraper.py" --listen
+del "%STARTUP%\Stanovi Telegram.cmd" >nul 2>&1
+REM .vbs pokrece listener potpuno skriveno (bez treptaja prozora pri paljenju)
+> "%STARTUP%\Stanovi Telegram.vbs" (
+    echo CreateObject^("WScript.Shell"^).Run """%PYW%"" ""%~dp0scraper.py"" --listen", 0, False
 )
 REM Ugasi stari listener (ako radi) i pokreni novi odmah
 powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*scraper.py*--listen*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1

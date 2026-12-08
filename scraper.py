@@ -1493,8 +1493,11 @@ WEB_EXCLUDED_SOURCES = {'Halo Zemljište'}
 
 
 def git(*args):
+    # Na Windowsu bez CREATE_NO_WINDOW svaki git poziv iz pythonw otvori prozor terminala.
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     r = subprocess.run(['git', *args], cwd=BASE_DIR, capture_output=True, text=True,
-                       encoding='utf-8', errors='replace', timeout=120)
+                       encoding='utf-8', errors='replace', timeout=120, creationflags=flags,
+                       stdin=subprocess.DEVNULL)
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
