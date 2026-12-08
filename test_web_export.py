@@ -58,3 +58,11 @@ def test_drop_message():
             'price_per_m2': 1900, 'url': 'https://x', 'source': '4zida.rs'}
     msg = w.format_drop_message(item, 100000)
     assert '5.000 €' in msg and '−5%' in msg and '<s>100.000 €</s>' in msg
+
+
+def test_parse_latlng():
+    import scraper
+    assert scraper.parse_latlng('44.80348, 20.37917') == {'lat': 44.80348, 'lng': 20.37917}
+    assert scraper.parse_latlng({'latitude': 44.8, 'longitude': 20.4}) == {'lat': 44.8, 'lng': 20.4}
+    assert scraper.parse_latlng('0, 0') == {}
+    assert scraper.parse_latlng(None) == {}

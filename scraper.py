@@ -758,6 +758,22 @@ def scrape_4zida(config):
 # SCRAPER: CITY EXPERT (novi API format: ?req=JSON)
 # ============================================================
 
+def parse_latlng(value):
+    """'44.80348, 20.37917' ili {'latitude': .., 'longitude': ..} -> {'lat', 'lng'} (samo za Beograd i okolinu)."""
+    try:
+        if isinstance(value, dict):
+            lat = value.get('latitude', value.get('lat'))
+            lng = value.get('longitude', value.get('lng', value.get('lon')))
+        else:
+            lat, lng = str(value).split(',')
+        lat, lng = float(lat), float(lng)
+    except (TypeError, ValueError, AttributeError):
+        return {}
+    if 44.4 < lat < 45.2 and 20.0 < lng < 20.9:
+        return {'lat': lat, 'lng': lng}
+    return {}
+
+
 def scrape_cityexpert(config):
     """
     City Expert novi API: GET /api/Search?req={JSON}
@@ -830,6 +846,7 @@ def scrape_cityexpert(config):
                             if ad.get('coverPhoto') and prop_id.isdigit() else None
                         ),
                         'rooms': structure,
+                        **parse_latlng(ad.get('location')),
                     })
                 except Exception as e:
                     logger.debug(f"[City Expert] oglas greška: {e}")
@@ -974,6 +991,7 @@ def scrape_nekretnine(config):
                         'image': ((props.get('photo') or {}).get('urls') or {}).get('large')
                                  or ((props.get('photo') or {}).get('urls') or {}).get('medium'),
                         'rooms': props.get('rooms', ''),
+                        **parse_latlng(location),
                     })
                 except Exception as e:
                     logger.debug(f"[Nekretnine.rs] oglas greška: {e}")

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa · Stanovi Beograd</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
+  #map { flex: 1; min-height: 300px; background: var(--chip); }
+  .mapbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px 10px; border-bottom: 1px solid var(--line); }
+  .mapbar input { width: 130px; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); align-items: center; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; border: 2px solid var(--card); box-sizing: content-box; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--text); }
+  .leaflet-popup-content { margin: 10px; width: 220px !important; font: 13px/1.4 system-ui, sans-serif; }
+  .pop img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; display: block; margin-bottom: 6px; background: var(--chip); }
+  .pop .p { font-weight: 700; font-size: 15px; }
+  .pop .m { color: var(--muted); }
+  .pop a { color: var(--accent); font-weight: 600; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+  .leaflet-control-attribution { font-size: 10px; }
+  header.top { padding-bottom: 8px; }
+  .updated { bottom: 28px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Mapa</h1>
+    <div class="sub" id="sub">Učitavam…</div>
+  </div>
+  <nav><a href="./">Oglasi</a><a href="map.html" aria-current="page">Mapa</a><a href="stats.html">Statistika</a></nav>
+</header>
+<div class="mapbar">
+  <button class="chip" data-flag="match" aria-pressed="false">Kriterijumi</button>
+  <button class="chip" data-flag="drop" aria-pressed="false">📉 Pojeftinili</button>
+  <button class="chip" data-flag="cheap" aria-pressed="false">Ispod proseka</button>
+  <button class="chip" data-flag="fav" aria-pressed="false">★ Omiljeni</button>
+  <input type="number" id="maxPrice" inputmode="numeric" placeholder="Cena do €" aria-label="Maksimalna cena">
+  <div class="legend">
+    <span><i style="background:var(--accent)"></i>oglas</span>
+    <span><i style="background:var(--good)"></i>10%+ ispod proseka</span>
+    <span><i style="background:var(--drop)"></i>pojeftinio</span>
+  </div>
+</div>
+<div id="map" role="region" aria-label="Mapa oglasa"></div>
+<div class="updated" id="updated" hidden><span class="dot"></span>Oglasi i cene ažurirani <b id="updAt"></b> <span id="updAgo"></span></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="common.js"></script>
+<script>
+const flags = new Set(store.get('stanovi-mapa-flagovi', []));
+const favs = new Set(store.get('stanovi-omiljeni', []));
+const hidden = new Set(store.get('stanovi-sakriveni', []));
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+
+const map = L.map('map', { zoomControl: true }).setView([44.805, 20.44], 12);
+L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`, {
+  maxZoom: 19, subdomains: 'abcd',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let all = [];
+
+function popup(l) {
+  const vs = l.vsavg != null ? ` · ${l.vsavg <= 0 ? '▼ ' + -l.vsavg + '% ispod' : '▲ ' + l.vsavg + '% iznad'} proseka` : '';
+  const drop = l.drop ? `<div style="color:var(--drop)">📉 bilo ${fmt(l.drop.from)} € (−${l.drop.pct}%)</div>` : '';
+  return `<div class="pop">${l.image ? `<img src="${esc(safeUrl(l.image))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+    <div class="p">${fmt(l.price)} €</div>
+    <div class="m">${fmt(l.area)} m² · ${fmt(l.price_per_m2)} €/m²${vs}</div>${drop}
+    <div>${esc(l.location || '')}</div>
+    <a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">${esc(l.source)} →</a></div>`;
+}
+
+function render() {
+  const max = +$('maxPrice').value || Infinity;
+  const list = all.filter((l) => !hidden.has(l.id) && (l.price || 0) <= max
+    && (!flags.has('match') || l.match) && (!flags.has('drop') || l.drop)
+    && (!flags.has('cheap') || (l.vsavg != null && l.vsavg <= -10)) && (!flags.has('fav') || favs.has(l.id)));
+  layer.clearLayers();
+  const c = { base: css('--accent'), good: css('--good'), drop: css('--drop'), ring: css('--card') };
+  // crtaj obične prvo, istaknute preko njih
+  list.sort((a, b) => (!!a.drop - !!b.drop) || ((b.vsavg ?? 0) - (a.vsavg ?? 0))).forEach((l) => {
+    const col = l.drop ? c.drop : (l.vsavg != null && l.vsavg <= -10 ? c.good : c.base);
+    L.circleMarker([l.lat, l.lng], { radius: 6, color: c.ring, weight: 2, fillColor: col, fillOpacity: 0.95 })
+      .bindPopup(() => popup(l), { maxWidth: 240 }).addTo(layer);
+  });
+  $('sub').textContent = `${fmt(list.length)} oglasa na mapi · 4zida.rs nema koordinate, pa nije prikazan`;
+  document.querySelectorAll('[data-flag]').forEach((b) => b.setAttribute('aria-pressed', String(flags.has(b.dataset.flag))));
+}
+
+document.querySelectorAll('[data-flag]').forEach((b) => b.addEventListener('click', () => {
+  const f = b.dataset.flag; flags.has(f) ? flags.delete(f) : flags.add(f);
+  store.set('stanovi-mapa-flagovi', [...flags]); render();
+}));
+$('maxPrice').value = store.get('stanovi-mapa-cena', '') || '';
+$('maxPrice').addEventListener('input', () => { store.set('stanovi-mapa-cena', $('maxPrice').value); render(); });
+
+loadData().then((d) => {
+  all = d.listings.filter((l) => l.lat && l.lng);
+  showUpdated(d.updated, d.updatedHalo);
+  render();
+}).catch((e) => { $('sub').textContent = 'Greška pri učitavanju: ' + e.message; });
+</script>
+</body>
+</html>

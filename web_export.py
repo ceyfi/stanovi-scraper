@@ -128,6 +128,8 @@ def build_items(all_listings, prev_items, match_fn, now=None):
             continue
         ids.add(lid)
         item = {k: l.get(k) for k in fields}
+        if l.get('lat') and l.get('lng'):
+            item['lat'], item['lng'] = round(l['lat'], 5), round(l['lng'], 5)
         old = prev.get(lid, {})
         item['first_seen'] = old.get('first_seen') or now
         item['district'] = normalize_district(l.get('location'))

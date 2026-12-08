@@ -62,6 +62,7 @@ async function loadData() {
       }
       g.match = g.match || l.match;
       if (!g.image && l.image) g.image = l.image;
+      if (!g.lat && l.lat) { g.lat = l.lat; g.lng = l.lng; }
       if (!g.drop && l.drop) g.drop = l.drop;
       return;
     }
