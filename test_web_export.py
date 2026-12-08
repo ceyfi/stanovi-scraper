@@ -1,0 +1,60 @@
+import web_export as w
+
+
+def test_district():
+    assert w.normalize_district('Bulbulder, Zvezdara opština, Beograd') == 'Zvezdara'
+    assert w.normalize_district('Novi Beograd, Blok 45 - 44, Beograd') == 'Novi Beograd'
+    assert w.normalize_district('Blok 65') == 'Novi Beograd'
+    assert w.normalize_district('Beograd na vodi, Savski Venac, Beograd') == 'Savski Venac'
+    assert w.normalize_district('Vračar, Grčića Milenka') == 'Vračar'
+    assert w.normalize_district('Dorćol') == 'Stari Grad'
+    assert w.normalize_district('Zemun Polje') == 'Zemun'
+    assert w.normalize_district('Beograd') == 'Ostalo'
+    assert w.normalize_district('') == 'Ostalo'
+
+
+def test_rooms():
+    assert w.normalize_rooms('3.0') == 3.0
+    assert w.normalize_rooms('3') == 3.0
+    assert w.normalize_rooms('5+') == 5.0
+    assert w.normalize_rooms('Trosoban stan') == 3.0
+    assert w.normalize_rooms('', 'Dvoiposoban stan na prodaju') == 2.5
+    assert w.normalize_rooms('Garsonjera') == 0.5
+    assert w.normalize_rooms('', 'Lep stan') is None
+
+
+def _l(lid, price, area=50, loc='Zvezdara', src='4zida.rs'):
+    return {'id': lid, 'title': 't', 'location': loc, 'price': price, 'area': area,
+            'price_per_m2': price / area if price else None, 'source': src, 'url': 'https://x'}
+
+
+def test_history_and_drops():
+    items, drops = w.build_items([_l('a', 100000)], [], lambda l: True, now=1000)
+    assert drops == [] and items[0]['price_history'] == [[1000, 100000]]
+    items2, drops2 = w.build_items([_l('a', 95000)], items, lambda l: True, now=2000)
+    assert items2[0]['first_seen'] == 1000
+    assert items2[0]['price_history'] == [[1000, 100000], [2000, 95000]]
+    assert len(drops2) == 1 and drops2[0][1] == 100000
+    # ista cena -> nema novog unosa ni pada
+    items3, drops3 = w.build_items([_l('a', 95000)], items2, lambda l: True, now=3000)
+    assert len(items3[0]['price_history']) == 2 and drops3 == []
+    # stari fajl bez istorije -> istorija se pravi iz stare cene
+    old = [{'id': 'a', 'price': 110000, 'first_seen': 500}]
+    items4, drops4 = w.build_items([_l('a', 100000)], old, lambda l: True, now=4000)
+    assert items4[0]['price_history'] == [[500, 110000], [4000, 100000]] and len(drops4) == 1
+
+
+def test_suspicious_and_dup_key():
+    items, _ = w.build_items([_l('a', 20000, 50), _l('b', 100000, 50)], [], lambda l: False)
+    by = {i['id']: i for i in items}
+    assert by['a']['suspicious'] and not by['b']['suspicious']
+    assert w.dup_key({'price': 100200, 'area': 50.4, 'district': 'Zvezdara'}) == \
+        w.dup_key({'price': 100000, 'area': 50, 'district': 'Zvezdara'})
+    assert w.dup_key({'price': None, 'area': 50}) is None
+
+
+def test_drop_message():
+    item = {'price': 95000, 'title': 'Stan', 'location': 'Zvezdara', 'area': 50,
+            'price_per_m2': 1900, 'url': 'https://x', 'source': '4zida.rs'}
+    msg = w.format_drop_message(item, 100000)
+    assert '5.000 €' in msg and '−5%' in msg and '<s>100.000 €</s>' in msg

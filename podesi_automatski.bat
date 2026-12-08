@@ -5,6 +5,7 @@ cd /d "%~dp0"
 
 echo ===================================================
 echo  Automatsko pokretanje scrapera svakog sata
+echo  (ovaj racunar radi Halo Oglase i salje ih na sajt)
 echo ===================================================
 echo.
 
@@ -19,6 +20,25 @@ echo Python: %PYW%
 echo Folder: %~dp0
 echo.
 
+REM Grana koju objavljuje sajt (Vercel). Lokalne izmene (npr. config.json) ostaju.
+set "BRANCH=claude/twitter-access-messaging-anytjb"
+echo Prebacujem na granu sa sajtom: %BRANCH%
+git fetch origin %BRANCH%
+if %errorlevel% neq 0 (
+    echo GRESKA: git fetch nije uspeo. Proveri internet i GitHub pristup.
+    pause
+    exit /b 1
+)
+git checkout -B %BRANCH% origin/%BRANCH%
+if %errorlevel% neq 0 (
+    echo GRESKA: ne mogu da predjem na granu - verovatno lokalne izmene u fajlovima.
+    echo Pokreni "git status" i posalji Claudeu sta pise.
+    pause
+    exit /b 1
+)
+git branch --set-upstream-to=origin/%BRANCH% >nul 2>&1
+echo.
+
 pip install -r requirements.txt --quiet
 
 REM Svaki sat, u 5 minuta posle punog sata, bez prozora (pythonw).
@@ -30,10 +50,12 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-echo Pokrecem prvi run odmah (tih - samo pamti postojece oglase)...
+echo Pokrecem prvi run odmah...
 schtasks /run /tn "Stanovi scraper"
 echo.
-echo GOTOVO. Scraper ce raditi svakog sata dok je racunar ukljucen.
+echo GOTOVO. Svakog sata: Halo oglasi na Telegram + na sajt
+echo   https://stanovi-beograd.vercel.app
+echo Ostale sajtove (4zida, City Expert, Nekretnine) radi cloud.
 echo Log:     %~dp0scraper_log.txt
 echo Ukloni:  ukloni_automatski.bat
 pause

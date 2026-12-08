@@ -15,6 +15,9 @@ import logging
 import urllib.request
 import urllib.error
 import http.client
+import subprocess
+
+import web_export
 
 
 # Python-ov http.client preskače samo "100 Continue", a svaki drugi 1xx odgovor
@@ -1310,38 +1313,57 @@ SEEN_CLOUD_FILE = BASE_DIR / 'seen_cloud.json'
 WEB_LISTINGS_FILE = BASE_DIR / 'web' / 'listings.json'
 
 
-def export_listings(all_listings, path, targets, max_ppm2, max_total):
-    """Snimi trenutne oglase za web stranicu (web/index.html).
-    first_seen se čuva iz prethodnog fajla, da bi se znalo šta je novo."""
-    prev = {}
-    try:
-        with open(path, encoding='utf-8') as f:
-            prev = {l['id']: l.get('first_seen') for l in json.load(f).get('listings', [])}
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    now = int(time.time())
-    fields = ('id', 'title', 'location', 'price', 'area', 'price_per_m2', 'rooms', 'url', 'source', 'image')
-    out, ids = [], set()
-    for l in all_listings:
-        lid = l.get('id')
-        if not lid or lid in ids:
-            continue
-        ids.add(lid)
-        item = {k: l.get(k) for k in fields}
-        item['first_seen'] = prev.get(lid) or now
-        item['match'] = bool(filter_match(l, targets, max_ppm2, max_total))
-        out.append(item)
-    out.sort(key=lambda x: x['first_seen'], reverse=True)
-    path.parent.mkdir(exist_ok=True)
-    data = {'updated': now, 'max_price_per_m2': max_ppm2, 'max_total_price': max_total,
-            'locations': targets, 'listings': out}
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
-    logger.info(f"🌐 web/listings.json: {len(out)} oglasa ({sum(x['match'] for x in out)} po kriterijumima)")
+WEB_HALO_FILE = BASE_DIR / 'web' / 'listings_halo.json'
+WEB_STATS_FILE = BASE_DIR / 'web' / 'stats.json'
+# Grana koju objavljuje Vercel (stanovi-beograd). Lokalni Halo run pushuje ovde.
+WEB_BRANCH = 'claude/twitter-access-messaging-anytjb'
+# Na sajt ne idu zemljišta (cena je po aru, meša se sa stanovima) — ostaju samo na Telegramu.
+WEB_EXCLUDED_SOURCES = {'Halo Zemljište'}
+
+
+def git(*args):
+    r = subprocess.run(['git', *args], cwd=BASE_DIR, capture_output=True, text=True,
+                       encoding='utf-8', errors='replace', timeout=120)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def git_sync_pull():
+    """Lokalni run: povuci najnovije (cloud oglase) pre skrejpovanja. Vraća True ako smo na WEB_BRANCH."""
+    code, branch = git('rev-parse', '--abbrev-ref', 'HEAD')
+    if code != 0 or branch != WEB_BRANCH:
+        logger.warning(f"⚠️  Git: lokalna grana je '{branch}', a ne {WEB_BRANCH} — Halo oglasi neće ići na sajt. "
+                       f"Pokreni podesi_automatski.bat ponovo.")
+        return False
+    code, out = git('pull', '--rebase', '--autostash', 'origin', WEB_BRANCH)
+    if code != 0:
+        logger.warning(f"⚠️  git pull nije uspeo: {out[-300:]}")
+    return True
+
+
+def git_sync_push(paths, message):
+    git('add', *[str(p.relative_to(BASE_DIR)) for p in paths])
+    code, _ = git('diff', '--staged', '--quiet')
+    if code == 0:
+        return
+    code, out = git('commit', '-m', message)
+    if code != 0:
+        logger.warning(f"⚠️  git commit nije uspeo: {out[-300:]}")
+        return
+    for attempt in range(3):
+        code, out = git('push', 'origin', f'HEAD:{WEB_BRANCH}')
+        if code == 0:
+            logger.info("🌐 Halo oglasi poslati na GitHub (sajt se osvežava)")
+            return
+        git('pull', '--rebase', '--autostash', 'origin', WEB_BRANCH)
+        time.sleep(3 * (attempt + 1))
+    logger.warning(f"⚠️  git push nije uspeo: {out[-300:]}")
+
+
 LOCAL_LOG_FILE = BASE_DIR / 'scraper_log.txt'
 
 
-def main(scrapers=None, seen_file=None, export_file=None, all_locations=False):
+def main(scrapers=None, seen_file=None, export_file=None, all_locations=False,
+         stats_file=None, dup_check_files=()):
     scrapers = scrapers or SCRAPERS_ACTIONS
     seen_file = seen_file or SEEN_FILE
     logger.info("=" * 50)
@@ -1384,6 +1406,14 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False):
     new_total = 0
     sent_total = 0
 
+    # Ključevi već poznatih oglasa (svi sajtovi, prethodni run). Novi oglas sa istim
+    # ključem je isti stan sa drugog sajta ili ponovo postavljen oglas — bez poruke.
+    known_keys = {}
+    for f in dup_check_files:
+        for it in web_export.load_listings(f):
+            if it.get('dup_key'):
+                known_keys.setdefault(it['dup_key'], it.get('id'))
+
     for listing in all_listings:
         lid = listing.get('id')
         if not lid:
@@ -1401,6 +1431,16 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False):
         if first_run:
             seen[lid] = time.time()
             continue
+
+        key = web_export.dup_key({
+            'price': listing.get('price'), 'area': listing.get('area'),
+            'district': web_export.normalize_district(listing.get('location'))})
+        if key and known_keys.get(key) not in (None, lid):
+            logger.info(f"🔁 Duplikat (isti stan već viđen kao {known_keys[key]}), bez poruke: {lid}")
+            seen[lid] = time.time()
+            continue
+        if key:
+            known_keys.setdefault(key, lid)
 
         if filter_match(listing, targets, max_ppm2, max_total):
             # 'or 0' a ne default u .get(): ključ postoji sa vrednošću None
@@ -1434,12 +1474,34 @@ def main(scrapers=None, seen_file=None, export_file=None, all_locations=False):
             # (Napomena: posle labavljenja filtera pokreni --clear-seen)
             seen[lid] = time.time()
 
+    drops_sent = 0
     if export_file:
-        export_listings(all_listings, export_file, targets, max_ppm2, max_total)
+        web_listings = [l for l in all_listings if l.get('source') not in WEB_EXCLUDED_SOURCES]
+        items, drops = web_export.build_items(
+            web_listings, web_export.load_listings(export_file),
+            lambda l: filter_match(l, targets, max_ppm2, max_total))
+        web_export.write_listings(export_file, items, {
+            'max_price_per_m2': max_ppm2, 'max_total_price': max_total, 'locations': targets})
+        logger.info(f"🌐 {export_file.name}: {len(items)} oglasa ({sum(x['match'] for x in items)} po kriterijumima)")
+        if stats_file:
+            web_export.update_stats_history(stats_file, items)
+        # Pad cene na oglasu koji (sada) prolazi kriterijume → poruka
+        for item, old_price in drops:
+            logger.info(f"📉 Pojeftinio {old_price:.0f} → {item['price']:.0f} €: {item['url']}")
+            if not (item['match'] and telegram_token and telegram_chat_id):
+                continue
+            msg = web_export.format_drop_message(item, old_price)
+            extra = [str(x) for x in config.get('telegram_extra_chat_ids', [])]
+            for cid in dict.fromkeys([str(telegram_chat_id)] + extra):
+                ok = (item.get('image') and send_telegram_photo(telegram_token, cid, item['image'], msg)) \
+                    or send_telegram(telegram_token, cid, msg)
+                drops_sent += bool(ok)
+                time.sleep(1.5)
 
     logger.info(f"\n📊 Rezultati:")
     logger.info(f"   Novi oglasi: {new_total}")
     logger.info(f"   Notifikacije poslate: {sent_total}")
+    logger.info(f"   Pojeftinili (poruke): {drops_sent}")
 
     save_seen(seen, seen_file)
 
@@ -1490,15 +1552,26 @@ if __name__ == '__main__':
         ok = run_provera(load_config())
         sys.exit(0 if ok else 1)
 
-    if '--local' in sys.argv:
-        # Lokalni automatski run (Task Scheduler, svaki sat): svi sajtovi,
-        # sopstveni seen fajl, log u scraper_log.txt (max ~2 MB).
+    if '--local' in sys.argv or '--local-all' in sys.argv:
+        # Lokalni automatski run (Task Scheduler, svaki sat) na kućnom računaru.
+        # Radi SAMO Halo (stanovi + zemljišta) — ostale sajtove radi cloud run, pa
+        # nema duplih poruka. Halo stanovi idu na sajt preko web/listings_halo.json
+        # (git push na WEB_BRANCH). --local-all = stari režim, svi sajtovi, bez sajta.
         from logging.handlers import RotatingFileHandler
         fh = RotatingFileHandler(LOCAL_LOG_FILE, maxBytes=1_000_000, backupCount=1, encoding='utf-8')
         fh.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
         logging.getLogger().addHandler(fh)
         try:
-            main(scrapers=SCRAPERS_ALL, seen_file=SEEN_LOCAL_FILE)
+            if '--local-all' in sys.argv:
+                main(scrapers=SCRAPERS_ALL, seen_file=SEEN_LOCAL_FILE)
+            else:
+                on_branch = git_sync_pull()
+                main(scrapers=[s for s in SCRAPERS_ALL if s[0].startswith('Halo')],
+                     seen_file=SEEN_LOCAL_FILE,
+                     export_file=WEB_HALO_FILE if on_branch else None,
+                     dup_check_files=(WEB_LISTINGS_FILE, WEB_HALO_FILE))
+                if on_branch:
+                    git_sync_push([WEB_HALO_FILE], 'chore: Halo oglasi za web')
         except Exception:
             logger.exception("❌ Lokalni run pao")
             sys.exit(1)
@@ -1511,7 +1584,8 @@ if __name__ == '__main__':
         try:
             main(scrapers=[s for s in SCRAPERS_ALL if not s[0].startswith('Halo')],
                  seen_file=SEEN_CLOUD_FILE, export_file=WEB_LISTINGS_FILE,
-                 all_locations=True)
+                 all_locations=True, stats_file=WEB_STATS_FILE,
+                 dup_check_files=(WEB_LISTINGS_FILE, WEB_HALO_FILE))
         except Exception:
             logger.exception("❌ Cloud run pao")
             sys.exit(1)
