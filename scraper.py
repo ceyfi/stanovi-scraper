@@ -774,6 +774,50 @@ def parse_latlng(value):
     return {}
 
 
+CE_STRUCTURE_WORDS = {
+    '0.5': 'garsonjera', '1.0': 'jednosoban', '1.5': 'jednoiposoban', '2.0': 'dvosoban',
+    '2.5': 'dvoiposoban', '3.0': 'trosoban', '3.5': 'troiposoban', '4.0': 'cetvorosoban',
+    '4.5': 'cetvoroiposoban', '5+': 'petosoban-i-veci', 'OTHER': 'ostalo',
+}
+
+
+def slugify(text):
+    text = str(text or '').lower()
+    for a, b in (('đ', 'dj'), ('č', 'c'), ('ć', 'c'), ('š', 's'), ('ž', 'z')):
+        text = text.replace(a, b)
+    return re.sub(r'[^a-z0-9]+', '-', text).strip('-')
+
+
+def cityexpert_sitemap():
+    """{propId: pun URL} iz City Expert sitemapa za prodaju (pravi linkovi oglasa)."""
+    import ssl
+    ctx = ssl.create_default_context()
+    if not SSL_VERIFY:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+    req = urllib.request.Request('https://cityexpert.rs/sitemap-published-sale.xml', headers=HEADERS)
+    try:
+        with opener.open(req, timeout=30) as resp:
+            xml = resp.read().decode('utf-8', 'replace')
+    except Exception as e:
+        logger.warning(f"[City Expert] sitemap nedostupan: {e}")
+        return {}
+    return {pid: url for url, pid in re.findall(
+        r'<loc>(https://cityexpert\.rs/prodaja-nekretnina/beograd/(\d+)/[^<]+)</loc>', xml)}
+
+
+def cityexpert_url(ad, sitemap):
+    pid = str(ad.get('propId', ''))
+    if pid in sitemap:
+        return sitemap[pid]
+    word = CE_STRUCTURE_WORDS.get(str(ad.get('structure', '')), 'stan')
+    mun = ad.get('municipality')
+    mun = mun.get('title', '') if isinstance(mun, dict) else mun
+    slug = '-'.join(filter(None, [word, 'stan' if word != 'ostalo' else '', slugify(ad.get('street')), slugify(mun)]))
+    return f"https://cityexpert.rs/prodaja-nekretnina/beograd/{pid}/{slug}"
+
+
 def scrape_cityexpert(config):
     """
     City Expert novi API: GET /api/Search?req={JSON}
@@ -781,6 +825,7 @@ def scrape_cityexpert(config):
     import urllib.parse
     results = []
     MAX_PAGES = 5  # 5 x 60 = 300 najnovijih oglasa, kao 4zida
+    sitemap = cityexpert_sitemap()
 
     for page in range(1, MAX_PAGES + 1):
         req_params = {
@@ -823,11 +868,7 @@ def scrape_cityexpert(config):
                     location_str = ', '.join(filter(None, [mun_name, micro_name, street])) or 'Beograd'
 
                     structure = str(ad.get('structure', '') or '')
-                    slug = ad.get('slug', '') or ''
-                    full_url = (
-                        f"https://cityexpert.rs/prodaja/{slug}" if slug
-                        else f"https://cityexpert.rs/prodaja/stan-{prop_id}"
-                    )
+                    full_url = cityexpert_url(ad, sitemap)
 
                     ppm2 = calc_ppm2(price, area)
                     title = f"Stan {area}m² – {mun_name or 'Beograd'}"

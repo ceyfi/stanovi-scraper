@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mapa · Stanovi Beograd</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
 <style>
   body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
@@ -48,7 +48,7 @@
 <div id="map" role="region" aria-label="Mapa oglasa"></div>
 <div class="updated" id="updated" hidden><span class="dot"></span>Oglasi i cene ažurirani <b id="updAt"></b> <span id="updAgo"></span></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="vendor/leaflet.js"></script>
 <script src="common.js"></script>
 <script>
 const flags = new Set(store.get('stanovi-mapa-flagovi', []));

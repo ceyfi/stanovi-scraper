@@ -66,3 +66,13 @@ def test_parse_latlng():
     assert scraper.parse_latlng({'latitude': 44.8, 'longitude': 20.4}) == {'lat': 44.8, 'lng': 20.4}
     assert scraper.parse_latlng('0, 0') == {}
     assert scraper.parse_latlng(None) == {}
+
+
+def test_cityexpert_url():
+    import scraper
+    ad = {'propId': 80232, 'structure': '2.5', 'street': 'Jurija Gagarina', 'municipality': 'Novi Beograd'}
+    assert scraper.cityexpert_url(ad, {}) == \
+        'https://cityexpert.rs/prodaja-nekretnina/beograd/80232/dvoiposoban-stan-jurija-gagarina-novi-beograd'
+    ad = {'propId': 78117, 'structure': '2.0', 'street': 'Ljube Tadića', 'municipality': 'Zvezdara'}
+    assert scraper.cityexpert_url(ad, {}).endswith('/78117/dvosoban-stan-ljube-tadica-zvezdara')
+    assert scraper.cityexpert_url(ad, {'78117': 'https://x/y'}) == 'https://x/y'
